@@ -182,8 +182,12 @@ export default function SettingsDrawer({
               onChange={(e) => updateRendererSettings({ reducedMotion: e.target.checked })}
               className="accent-emerald-400"
             />
-            Reduced motion (lowers detail & disables overlay)
+            Lighter visuals / reduced motion
           </label>
+          <p className="text-[11px] text-white/45 leading-relaxed mb-3">
+            Drops the background photo, phase sparks and the full-screen video underlay, and lowers shader
+            detail. Turns on automatically with your system&apos;s reduce-motion setting or on low battery.
+          </p>
           <p className="text-sm text-white/60 mb-2 tracking-wider">BREATH FIELD (WEBGPU)</p>
           <div className="flex flex-wrap gap-2 mb-2" role="group" aria-label="Breath field">
             {(['off', 'particles', 'hdr'] as const).map((field) => (

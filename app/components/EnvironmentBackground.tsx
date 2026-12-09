@@ -12,7 +12,25 @@ interface EnvironmentBackgroundProps {
   chakraPhase: number;
   /** Settings kill switch for the gpu-chores levels pass. */
   gpuComputeEnabled?: boolean;
+  /**
+   * Final opacity of the active plate from `composeVisualMix`; 0 removes the
+   * layer entirely (lighter visuals). Defaults to the plate's own ceiling.
+   */
+  plateOpacity?: number;
+  /** Colour grade pulling the plate toward the theme's temperature. */
+  grade?: { color: string; alpha: number };
+  kenBurns?: boolean;
 }
+
+/** Art-directed crops: portrait phones get 9:16, near-square viewports 1:1. */
+const CROP_MEDIA: Array<[crop: string, media: string | undefined]> = [
+  ['9x16', '(max-aspect-ratio: 3/4)'],
+  ['1x1', '(max-aspect-ratio: 5/4)'],
+  ['16x9', undefined],
+];
+
+const cropSrc = (imageSrc: string, crop: string, ext: string) =>
+  resolveAssetUrl(imageSrc.replace(/-16x9\.jpg$/, `-${crop}.${ext}`));
 
 const THEME_TINTS: Record<number, string> = {
   0: 'rgba(120, 90, 220, 0.22)',
@@ -38,6 +56,9 @@ const EnvironmentBackground: React.FC<EnvironmentBackgroundProps> = ({
   theme,
   chakraPhase,
   gpuComputeEnabled = true,
+  plateOpacity,
+  grade,
+  kenBurns = true,
 }) => {
   const [layers, setLayers] = useState<LayerState[]>([{ id: environmentId, visible: true }]);
   const [trackedId, setTrackedId] = useState(environmentId);
@@ -86,7 +107,9 @@ const EnvironmentBackground: React.FC<EnvironmentBackgroundProps> = ({
   const chakraTint = CHAKRA_TINTS[chakraPhase] ?? CHAKRA_TINTS[0];
 
   const hasContent = layers.some((layer) => layer.id !== 'none');
-  if (!hasContent) return null;
+  if (!hasContent || plateOpacity === 0) return null;
+  // Every layer (including one still fading out) scales by the active plate's mix.
+  const opacityScale = env && plateOpacity !== undefined && env.opacity > 0 ? plateOpacity / env.opacity : 1;
 
   return (
     <div className="absolute inset-0 z-0 overflow-hidden bg-[#05010a]" aria-hidden>
@@ -111,36 +134,35 @@ const EnvironmentBackground: React.FC<EnvironmentBackgroundProps> = ({
           >
             {layerEnv.imageSrc ? (
               <picture>
-                <source
-                  type="image/avif"
-                  srcSet={resolveAssetUrl(layerEnv.imageSrc.replace(/\.jpg$/, '.avif'))}
-                />
-                <source
-                  type="image/webp"
-                  srcSet={resolveAssetUrl(layerEnv.imageSrc.replace(/\.jpg$/, '.webp'))}
-                />
+                {CROP_MEDIA.flatMap(([crop, media]) =>
+                  (['avif', 'webp'] as const).map((ext) => (
+                    <source
+                      key={`${crop}-${ext}`}
+                      type={`image/${ext}`}
+                      media={media}
+                      srcSet={cropSrc(layerEnv.imageSrc!, crop, ext)}
+                    />
+                  )),
+                )}
                 <img
                   src={resolveAssetUrl(layerEnv.imageSrc)}
                   alt=""
                   draggable={false}
                   loading="lazy"
                   decoding="async"
-                  className={`absolute inset-0 h-full w-full object-cover select-none pointer-events-none ${
-                    layerEnv.kenBurns ? 'env-ken-burns' : ''
+                  className={`absolute inset-0 h-full w-full object-cover select-none pointer-events-none transition-opacity duration-1000 ${
+                    layerEnv.kenBurns && kenBurns ? 'env-ken-burns' : ''
                   }`}
-                  style={{
-                    opacity: layerEnv.opacity,
-                    mixBlendMode: layerEnv.blendMode,
-                  }}
+                  // Drawn `normal`: any other blend against the near-black base is black.
+                  style={{ opacity: layerEnv.opacity * opacityScale }}
                 />
               </picture>
             ) : layerEnv.gradientCss ? (
               <div
-                className={`absolute inset-0 ${layerEnv.kenBurns ? 'env-ken-burns' : ''}`}
+                className={`absolute inset-0 ${layerEnv.kenBurns && kenBurns ? 'env-ken-burns' : ''}`}
                 style={{
                   background: layerEnv.gradientCss,
-                  opacity: layerEnv.opacity,
-                  mixBlendMode: layerEnv.blendMode,
+                  opacity: layerEnv.opacity * opacityScale,
                 }}
               />
             ) : null}
@@ -148,7 +170,14 @@ const EnvironmentBackground: React.FC<EnvironmentBackgroundProps> = ({
             {(layerEnv.tintByTheme || layerEnv.tintByChakra) && (
               <div
                 className="absolute inset-0 pointer-events-none transition-colors duration-700"
-                style={tintStyle}
+                style={{ ...tintStyle, mixBlendMode: layerEnv.blendMode }}
+              />
+            )}
+
+            {grade && grade.alpha > 0.005 && (
+              <div
+                className="absolute inset-0 pointer-events-none transition-opacity duration-700"
+                style={{ background: grade.color, opacity: grade.alpha, mixBlendMode: layerEnv.blendMode }}
               />
             )}
 

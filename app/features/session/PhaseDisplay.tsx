@@ -32,14 +32,16 @@ export default function PhaseDisplay({
 }: PhaseDisplayProps) {
   return (
     <div className="relative z-10 min-h-dvh flex flex-col items-center justify-center pointer-events-none px-4">
-      <div
-        className={`text-5xl font-light uppercase tracking-[6px] transition-all duration-700 [text-shadow:0_2px_12px_rgba(0,0,0,0.85)] ${PHASE_COLORS[currentPhase]}`}
-        data-tour="phase"
-      >
-        {currentPhase}
-      </div>
-      <div className="text-7xl font-mono font-light text-white/95 mt-2 tabular-nums [text-shadow:0_2px_16px_rgba(0,0,0,0.9)]" data-tour="countdown">
-        {Math.max(0, remaining).toFixed(0).padStart(2, '0')}
+      <div className="focus-scrim flex flex-col items-center">
+        <div
+          className={`text-5xl font-light uppercase tracking-[6px] transition-all duration-700 [text-shadow:0_2px_12px_rgba(0,0,0,0.85)] ${PHASE_COLORS[currentPhase]}`}
+          data-tour="phase"
+        >
+          {currentPhase}
+        </div>
+        <div className="text-7xl font-mono font-light text-white/95 mt-2 tabular-nums [text-shadow:0_2px_16px_rgba(0,0,0,0.9)]" data-tour="countdown">
+          {Math.max(0, remaining).toFixed(0).padStart(2, '0')}
+        </div>
       </div>
 
       <div className="relative w-64 h-64 mt-6" data-tour="ring">

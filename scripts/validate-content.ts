@@ -493,6 +493,10 @@ function validateEnvironment(
   if ('averageLuminance' in obj && obj.averageLuminance !== undefined && !inRange(obj.averageLuminance, 0, 1)) {
     addError(result, `${path}: "averageLuminance" must be between 0 and 1`);
   }
+
+  if (obj.id !== 'none' && !(typeof obj.warmth === 'number' && inRange(obj.warmth, -1, 1))) {
+    addError(result, `${path}: "warmth" must be a number between -1 (cool) and 1 (warm)`);
+  }
 }
 
 function validateInstructorStyle(

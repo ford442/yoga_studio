@@ -18,6 +18,7 @@ import SettingsDrawer from '../settings/SettingsDrawer';
 import PracticeShell from './PracticeShell';
 import { usePractice } from './PracticeProvider';
 import { useSession } from '../session/SessionProvider';
+import { useVisualComposition } from '../../hooks/useVisualComposition';
 
 const CHAKRA_LABELS = ['inhale', 'hold1', 'exhale', 'hold2'];
 const BURST_COLORS: Record<string, string> = {
@@ -55,9 +56,19 @@ export default function PracticeScreen() {
   } = usePractice();
 
   const chakraPhase = CHAKRA_LABELS.indexOf(currentPhase);
+  // Settings "lighter visuals", OS prefers-reduced-motion or battery saver.
+  const lighterVisuals = renderer.isPerformanceForced;
+  const { mix, cssVars } = useVisualComposition({
+    mode: practice.selectedMode,
+    environmentId: environment.activeId,
+    breathField: renderer.settings.breathField,
+    lighterVisuals,
+    instructor: instructor.settings,
+    governorAllowsVideo: renderer.diagnostics?.instructorVideoEnabled,
+  });
 
   return (
-    <main className="min-h-dvh bg-[#05010a] text-white relative overflow-hidden">
+    <main className="min-h-dvh bg-[#05010a] text-white relative overflow-hidden" style={cssVars}>
       <OfflineIndicator />
 
       <EnvironmentBackground
@@ -65,13 +76,17 @@ export default function PracticeScreen() {
         theme={practice.selectedMode.theme}
         chakraPhase={chakraPhase}
         gpuComputeEnabled={renderer.settings.gpuComputeEnabled}
+        plateOpacity={mix.plateOpacity}
+        grade={mix.plateGrade}
+        kenBurns={mix.kenBurns}
       />
 
       {instructor.canUse && (
         <InstructorVideoGuide
-          enabled={instructor.settings.enabled}
-          layout={instructor.settings.layout}
-          pipSize={instructor.settings.pipSize}
+          enabled={mix.video.mode !== 'off'}
+          layout={mix.video.mode === 'off' ? instructor.settings.layout : mix.video.mode}
+          pipSize={mix.video.pipSize}
+          underlayOpacity={mix.video.underlayOpacity}
           pipCorner={instructor.settings.pipCorner}
           pipDragOffset={instructor.settings.pipDragOffset}
           audioEnabled={instructor.settings.audioEnabled}
@@ -100,12 +115,11 @@ export default function PracticeScreen() {
         onDiagnostics={renderer.updateDiagnostics}
       />
 
-      <div
-        className="pointer-events-none fixed inset-0 z-[5]"
-        style={{ background: 'radial-gradient(ellipse at center, transparent 35%, rgba(0,0,0,0.42) 100%)' }}
-      />
+      <div className="layer-wash pointer-events-none fixed inset-0" />
 
-      <ParticleBurst phase={currentPhase} isRunning={isRunning} color={practice.selectedMode.accentColor ?? BURST_COLORS[currentPhase]} />
+      {mix.particleBursts && (
+        <ParticleBurst phase={currentPhase} isRunning={isRunning} color={practice.selectedMode.accentColor ?? BURST_COLORS[currentPhase]} />
+      )}
 
       <StatsHeader
         todayMinutes={history.stats.todayMinutes}

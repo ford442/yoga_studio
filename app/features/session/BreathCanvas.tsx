@@ -44,7 +44,7 @@ export default function BreathCanvas({
 
   return (
     <div
-      className="absolute inset-0 z-[2]"
+      className="layer-scene absolute inset-0"
       onPointerMove={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
         const dpr = window.devicePixelRatio || 1;
