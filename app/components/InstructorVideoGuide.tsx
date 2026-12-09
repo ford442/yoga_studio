@@ -42,6 +42,8 @@ interface InstructorVideoGuideProps {
   /** 0→1 breath energy; gently brightens the figure */
   intensity: number;
   onDragOffset: (offset: { x: number; y: number }) => void;
+  /** Underlay video opacity from the composition mix (backs off on dense scenes). */
+  underlayOpacity?: number;
 }
 
 const PIP_WIDTH: Record<InstructorPipSize, string> = {
@@ -91,6 +93,7 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   getPhaseSnapshot,
   intensity,
   onDragOffset,
+  underlayOpacity = 0.22,
 }) => {
   const style = getInstructorStyleForPose(figurePose);
   const styleId = style.id;
@@ -103,6 +106,8 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   }));
   const [back, setBack] = useState<Slot | null>(null);
   const [loadError, setLoadError] = useState(false);
+  // Collapsed PiP unmounts its <video> elements, so it stops decoding too.
+  const [collapsed, setCollapsed] = useState(false);
 
   const dragOriginRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
 
@@ -164,9 +169,11 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
     });
   }, [enabled, styleId, currentPhase, style]);
 
+  const playing = enabled && !(layout === 'pip' && collapsed);
+
   // Single rAF loop drives the front clip into lockstep with the countdown.
   useEffect(() => {
-    if (!enabled) return;
+    if (!playing) return;
     let raf = 0;
     const tick = () => {
       const v = frontElRef.current;
@@ -201,7 +208,7 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [enabled, readSyncState]);
+  }, [playing, readSyncState]);
 
   useEffect(
     () => () => {
@@ -299,7 +306,10 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   if (layout === 'underlay') {
     return (
       <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden" aria-hidden>
-        <div className="absolute inset-0 scale-105 blur-md opacity-[0.22] saturate-75">
+        <div
+          className="absolute inset-0 scale-105 blur-md saturate-75 transition-opacity duration-1000"
+          style={{ opacity: underlayOpacity }}
+        >
           {stack}
         </div>
         <div
@@ -313,6 +323,23 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
     );
   }
 
+  const toggleButton = (
+    <button
+      type="button"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => setCollapsed((c) => !c)}
+      aria-expanded={!collapsed}
+      aria-label={collapsed ? 'Show instructor guide' : 'Hide instructor guide'}
+      className="pointer-events-auto rounded-full border border-white/20 bg-black/50 px-2 py-0.5 text-[9px] tracking-widest text-white/70 backdrop-blur-sm hover:bg-black/70"
+    >
+      {collapsed ? 'GUIDE ▸' : '—'}
+    </button>
+  );
+
+  if (collapsed) {
+    return <div className={`fixed z-[12] ${CORNER_POSITION[pipCorner]}`}>{toggleButton}</div>;
+  }
+
   return (
     <div
       className={`fixed z-[12] touch-none select-none ${CORNER_POSITION[pipCorner]} ${PIP_WIDTH[pipSize]}`}
@@ -324,6 +351,7 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
     >
       <div className="relative aspect-[3/4] overflow-hidden rounded-2xl border border-white/25 bg-black/40 shadow-lg shadow-black/50 backdrop-blur-sm">
         {stack}
+        <div className="absolute right-1 top-1">{toggleButton}</div>
       </div>
       <p className="mt-1 text-center text-[8px] tracking-widest text-white/50 pointer-events-none">
         GUIDE

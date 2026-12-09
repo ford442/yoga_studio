@@ -23,6 +23,7 @@ export const ENVIRONMENTS: Environment[] = [
     kenBurns: true,
     tintByTheme: true,
     averageLuminance: 0.1041,
+    warmth: 0.27,
   },
   {
     id: 'temple-dawn',
@@ -34,6 +35,7 @@ export const ENVIRONMENTS: Environment[] = [
     kenBurns: true,
     tintByTheme: true,
     averageLuminance: 0.1326,
+    warmth: 0.61,
   },
   {
     id: 'forest-shafts',
@@ -45,6 +47,7 @@ export const ENVIRONMENTS: Environment[] = [
     kenBurns: true,
     tintByChakra: true,
     averageLuminance: 0.1249,
+    warmth: -0.13,
   },
   {
     id: 'candle-altar',
@@ -56,6 +59,7 @@ export const ENVIRONMENTS: Environment[] = [
     kenBurns: true,
     tintByTheme: true,
     averageLuminance: 0.065,
+    warmth: 0.77,
   },
   {
     id: 'mist-mandala',
@@ -67,6 +71,7 @@ export const ENVIRONMENTS: Environment[] = [
     kenBurns: true,
     tintByChakra: true,
     averageLuminance: 0.0973,
+    warmth: -0.29,
   },
   {
     id: 'cosmic-bokeh',
@@ -79,6 +84,7 @@ export const ENVIRONMENTS: Environment[] = [
     tintByTheme: true,
     tintByChakra: true,
     averageLuminance: 0.0664,
+    warmth: -0.47,
   },
   {
     id: 'lotus-water',
@@ -90,6 +96,7 @@ export const ENVIRONMENTS: Environment[] = [
     kenBurns: true,
     tintByChakra: true,
     averageLuminance: 0.1552,
+    warmth: -0.7,
   },
   {
     id: 'stone-wabi',
@@ -101,6 +108,7 @@ export const ENVIRONMENTS: Environment[] = [
     kenBurns: true,
     tintByTheme: true,
     averageLuminance: 0.214,
+    warmth: 0.39,
   },
   {
     id: 'twilight-sky',
@@ -112,6 +120,7 @@ export const ENVIRONMENTS: Environment[] = [
     kenBurns: true,
     tintByTheme: true,
     averageLuminance: 0.2619,
+    warmth: 0.13,
   },
   {
     id: 'void-nearblack',
@@ -123,6 +132,7 @@ export const ENVIRONMENTS: Environment[] = [
     kenBurns: true,
     tintByChakra: true,
     averageLuminance: 0.0438,
+    warmth: -0.43,
   },
   {
     id: 'linen-veil',
@@ -134,6 +144,7 @@ export const ENVIRONMENTS: Environment[] = [
     kenBurns: true,
     tintByTheme: true,
     averageLuminance: 0.8119,
+    warmth: 0.11,
   },
 ];
 

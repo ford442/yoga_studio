@@ -43,6 +43,11 @@ runtime auto-exposure. Per plate it records `id`, `label`, `credit`, `license`,
 (Rec.709, sRGB, 0..1), `tone`, dark/bright anchor flags, and the full responsive
 `sources` map. The top level records the contrast anchors and crop/format tables.
 
+`app/data/environments.ts` additionally carries each plate's `warmth`
+((r − b) / max(r, g, b) of the 16:9 master's mean colour, −1..1), used for the
+colour grade in `docs/visual-composition.md`. Re-measure it when a plate is
+regenerated.
+
 ## Licensing & credits
 
 **All 11 plates are original, self-generated artwork — CC0-1.0

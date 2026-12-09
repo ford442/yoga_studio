@@ -17,6 +17,64 @@
   }
 }
 
+/*
+ * Practice-screen layer stack (back to front). See docs/visual-composition.md.
+ *   plate (photo) → video underlay → scene canvas (screen-blended when a
+ *   backdrop exists) → wash (vignette) → particle bursts → UI → overlays.
+ * Values that change with the scene (opacities, blend) come from
+ * composeVisualMix() and are set as inline custom properties on <main>.
+ */
+@property --wash-opacity {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.42;
+}
+
+@property --focus-scrim {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.3;
+}
+
+:root {
+  --layer-plate: 0;
+  --layer-video: 1;
+  --layer-scene: 2;
+  --layer-wash: 5;
+  --layer-ui: 10;
+  --layer-pip: 12;
+  --layer-fx: 20;
+}
+
+.layer-scene {
+  z-index: var(--layer-scene);
+  mix-blend-mode: var(--scene-blend, normal);
+}
+
+.layer-wash {
+  z-index: var(--layer-wash);
+  background: radial-gradient(ellipse at center, transparent 35%, rgba(0, 0, 0, var(--wash-opacity, 0.42)) 100%);
+  transition: --wash-opacity 1.2s ease-in-out;
+}
+
+/* Soft dark pool right behind the phase label + countdown: keeps them crisp
+   over busy mandalas and bright plates without dimming the figure itself. */
+.focus-scrim {
+  position: relative;
+  isolation: isolate;
+}
+
+.focus-scrim::before {
+  content: '';
+  position: absolute;
+  inset: -1.5rem -3rem;
+  z-index: -1;
+  border-radius: 9999px;
+  background: radial-gradient(ellipse at center, rgba(5, 1, 10, var(--focus-scrim, 0.3)) 0%, rgba(5, 1, 10, 0) 70%);
+  transition: --focus-scrim 1.2s ease-in-out;
+  pointer-events: none;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);

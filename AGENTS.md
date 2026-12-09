@@ -111,6 +111,7 @@ app/
     ├── useLastSession.ts         # Persists/restores the last-practiced mode+duration
     ├── usePracticeSession.ts     # Technique selection, favorites, start/pause/program handlers
     ├── useSessionCompletion.ts   # Completion detection, completion-overlay state, next-step logic
+    ├── useVisualComposition.ts   # Feeds composeVisualMix (app/lib/visualComposition.ts): layer opacities/blend/video mode
     └── useIntroTourFlow.ts       # First-run guided tour show/skip/complete state
 ```
 
@@ -219,6 +220,10 @@ Each composed shader source defines one `struct Uniforms`. Standalone shaders ke
 - **Neon glow halos** — 4 nested glow rings around the monk
 - **Interactive ripple** — mouse/touch distortion on the canvas
 - **Theme color shifts** — `u.theme` modifies the neon hue multipliers
+
+### Layer composition
+
+The practice screen stacks plate → instructor underlay → scene canvas → wash → particle bursts → UI. Every active shader writes `alpha = 1`, so the canvas is screen-blended (`.layer-scene`, `--scene-blend`) whenever a plate or underlay is visible. Opacities, blend, colour grade and video mode come from `composeVisualMix()` in `app/lib/visualComposition.ts`; don't hardcode z-indices or opacities for these layers in components — use the `--layer-*` vars in `globals.css`. Each photo plate in `app/data/environments.ts` must carry a measured `warmth` (`validate:content` checks it). See `docs/visual-composition.md`.
 
 ### Texture Resizing
 
@@ -563,6 +568,8 @@ Because `next.config.ts` sets `output: 'export'`, the `out/` folder is a complet
 | `public/breath-field/*.wgsl` | Breath field WGSL modules (sim / particles / post + shared `common.wgsl`) | **Active** |
 | `app/renderer/gpuTimestamps.ts` | Optional `timestamp-query` GPU timer, per labelled pass, feeding the governor | **Active** |
 | `app/lib/shaderContract.ts` | Single source of truth for the 72-byte uniform layout | **Active** |
+| `app/lib/visualComposition.ts` | Pure layer mixer: plate/underlay opacity, colour grade, scene blend, wash, focus scrim, video mode | **Active** |
+| `docs/visual-composition.md` | Layer stack, blend strategy, lighter-visuals/mobile rules, performance protocol | **Active** |
 | `app/components/InstallPrompt.tsx` | PWA install prompt | **Active** |
 | `app/components/ExportStats.tsx` | Stats PNG export | **Active** |
 | `app/components/CompletionScreen.tsx` | Session completion overlay | **Active** |
