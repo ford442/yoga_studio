@@ -48,10 +48,15 @@ interface InstructorVideoGuideProps {
   brightness?: number;
 }
 
+// The clips are 16:9, so the PiP box is 16:9 too and the whole frame shows —
+// a portrait box with object-cover cropped away ~58% of the width, clipping
+// arms raised in a wide V. Widths are larger than the old portrait box to keep
+// the figure a readable height (small screens are forced to `sm` by the mix).
+const PIP_ASPECT = 'aspect-video';
 const PIP_WIDTH: Record<InstructorPipSize, string> = {
-  sm: 'w-[88px]',
-  md: 'w-[120px]',
-  lg: 'w-[152px]',
+  sm: 'w-[144px]',
+  md: 'w-[192px]',
+  lg: 'w-[240px]',
 };
 
 const CORNER_POSITION: Record<InstructorPipCorner, string> = {
@@ -362,7 +367,7 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
     >
-      <div className="relative aspect-[3/4] overflow-hidden rounded-2xl border border-white/25 bg-black/40 shadow-lg shadow-black/50 backdrop-blur-sm">
+      <div className={`relative ${PIP_ASPECT} overflow-hidden rounded-2xl border border-white/25 bg-black/40 shadow-lg shadow-black/50 backdrop-blur-sm`}>
         {stack}
         <div className="absolute right-1 top-1">{toggleButton}</div>
       </div>

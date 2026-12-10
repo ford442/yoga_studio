@@ -69,8 +69,10 @@ Author clips as **full-phase performances** matching the phase semantics above
 and keep the `inhale/hold1/exhale/hold2` naming so the manifest keeps working.
 Filming guidance:
 
-- Frame portrait (≈3:4), centered figure, calm even lighting, plain dark
-  backdrop so it blends in the PiP / underlay.
+- Frame 16:9 (the shipped clips are 1280×720), centered figure with margin for
+  raised arms, calm even lighting, plain dark backdrop so it blends in the PiP /
+  underlay. The PiP box is 16:9 (`aspect-video`), so the whole frame is visible;
+  anything outside the frame edge is never shown.
 - One clean continuous movement per clip, starting and ending on the rest pose
   so loops and cross-fades are seamless.
 - Inhale: arms rise from sides to overhead. Hold1: held overhead, near-still.

@@ -38,6 +38,13 @@ describe('InstructorVideoGuide', () => {
     expect(container.querySelectorAll('video')).toHaveLength(1);
   });
 
+  it('frames the PiP at the clips\' 16:9 so raised arms are not cropped', () => {
+    const { container } = render(<InstructorVideoGuide {...props} />);
+    const box = container.querySelector('video')?.closest('.overflow-hidden');
+    expect(box?.className).toContain('aspect-video');
+    expect(box?.className).not.toContain('aspect-[3/4]');
+  });
+
   it('applies the composition mix opacity to the underlay', () => {
     const { container } = render(<InstructorVideoGuide {...props} layout="underlay" underlayOpacity={0.11} />);
     const faded = container.querySelector<HTMLElement>('.blur-md');
