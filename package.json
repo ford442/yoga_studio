@@ -49,6 +49,7 @@
     "@webgpu/types": "^0.1.74",
     "eslint": "10.15.0",
     "eslint-config-next": "16.4.6",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.0.1",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",

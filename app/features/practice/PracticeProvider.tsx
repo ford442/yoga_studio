@@ -69,7 +69,14 @@ export interface PracticeContextValue {
   };
   history: Pick<
     SessionStatsState,
-    'stats' | 'ledger' | 'trends' | 'techniqueTotals' | 'exportLedgerJson' | 'importLedgerJson'
+    | 'stats'
+    | 'ledger'
+    | 'trends'
+    | 'techniqueTotals'
+    | 'hasLoadedStats'
+    | 'lastWriteError'
+    | 'exportLedgerJson'
+    | 'importLedgerJson'
   > & {
     trendsOpen: boolean;
     openTrends: () => void;
@@ -260,6 +267,8 @@ export function PracticeProvider({ children }: { children: React.ReactNode }) {
       ledger: sessionStats.ledger,
       trends: sessionStats.trends,
       techniqueTotals: sessionStats.techniqueTotals,
+      hasLoadedStats: sessionStats.hasLoadedStats,
+      lastWriteError: sessionStats.lastWriteError,
       exportLedgerJson: sessionStats.exportLedgerJson,
       importLedgerJson: sessionStats.importLedgerJson,
       trendsOpen,

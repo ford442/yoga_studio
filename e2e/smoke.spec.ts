@@ -366,49 +366,4 @@ test.describe('app loads and controls render', () => {
     const renderer = await page.locator('[data-renderer]').first().getAttribute('data-renderer');
     if (renderer === 'webgpu') expect(errors).toHaveLength(0);
   });
-
-  test('clears prior session ledger and does not restore practice history', async ({ page }) => {
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true });
-      Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-        configurable: true,
-        value: () => null,
-      });
-      const date = new Date().toISOString().slice(0, 10);
-      localStorage.setItem('sacred-breath-session-ledger', JSON.stringify({
-        version: 1,
-        legacyBaseline: { todayMinutes: 2, todayBreaths: 3, currentStreak: 4, lastPracticeDate: date },
-        sessions: [{
-          endedAt: `${date}T08:00:00.000Z`,
-          durationSec: 300,
-          breaths: 12,
-          modeId: 'ujjayi',
-          techniqueId: 'ujjayi',
-          settings: { inhale: 4, hold1: 2, exhale: 6, hold2: 2 },
-        }],
-      }));
-    });
-    await page.goto('/');
-
-    const skipOnboarding = page.getByText('Skip onboarding');
-    if (await skipOnboarding.isVisible().catch(() => false)) await skipOnboarding.click();
-
-    // Persistence is disabled — seeded history must be wiped and stats stay at zero.
-    await expect.poll(async () =>
-      page.evaluate(() => localStorage.getItem('sacred-breath-session-ledger')),
-    ).toBeNull();
-
-    const stats = page.getByRole('button', { name: 'Open practice trends' });
-    await expect(stats).toContainText('0');
-    await stats.click();
-    await expect(page.getByRole('dialog', { name: 'Practice trends' })).toBeVisible();
-    await expect(page.locator('[data-date]')).toHaveCount(28);
-    await page.getByRole('button', { name: 'Close practice trends' }).click();
-
-    await page.getByRole('button', { name: 'Open settings' }).click();
-    const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'EXPORT JSON' }).click();
-    const download = await downloadPromise;
-    expect(download.suggestedFilename()).toMatch(/^sacred-breath-history-\d{4}-\d{2}-\d{2}\.json$/);
-  });
 });

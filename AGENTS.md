@@ -106,7 +106,7 @@ app/
     ├── useBreathTimer.ts         # Core breathing logic, schedule, session auto-end
     ├── useBreathAudio.ts         # Phase-transition chimes + ambient drone
     ├── useVoiceGuidance.ts       # SpeechSynthesis voice guidance (EN / Sanskrit)
-    ├── useSessionStats.ts        # localStorage-backed stats (minutes, breaths, streak)
+    ├── useSessionStats.ts        # IndexedDB-backed practice history (async hydrate; minutes, breaths, streak, import/export)
     ├── useRippleAudio.ts         # Interactive ripple sound on canvas pointer move
     ├── useLastSession.ts         # Persists/restores the last-practiced mode+duration
     ├── usePracticeSession.ts     # Technique selection, favorites, start/pause/program handlers
@@ -365,12 +365,27 @@ There is no standalone preset picker anymore — each technique in `app/data/tec
 
 ## Session Stats & Persistence
 
-### `useSessionStats.ts`
+### `useSessionStats.ts` (practice history)
 
-- Stores `todayMinutes`, `todayBreaths`, `currentStreak`, `lastPracticeDate` in `localStorage` under `sacred-breath-stats`.
-- Resets daily counters when `lastPracticeDate` is not today.
-- Streak logic: increments if last practice was yesterday; resets to 1 if gap is larger.
-- `addPracticeTime(seconds)` is called on every full cycle completion (`hold2` → `inhale` transition).
+History is an append-only log, so it lives in **IndexedDB**, not localStorage (a 500-row JSON blob in localStorage blew Edge's origin quota in #91/#92 and made *unrelated* `setItem` calls throw). Layers:
+
+```
+app/lib/sessionLedger.ts          pure TS: validate, append, merge, aggregate (streak/trends/totals) — no I/O
+app/lib/idbSessionStore.ts        IndexedDB: db `sacred-breath-history`; `sessions` store (keyPath `endedAt`, one record per
+                                  SessionLogEntry) + singleton `meta` record (`legacyBaseline`)
+app/lib/legacyHistoryMigration.ts one-time move of the old localStorage keys into IndexedDB
+app/hooks/useSessionStats.ts      React state mirroring the store; hydrates async; persists after each record/import
+localStorage                      small prefs only (renderer, voice, instructor, last session, onboarding)
+```
+
+- `hasLoadedStats` is false until the stored history has been read. `StatsHeader` shows `–` until then rather than a false `0`. Hydration is the first item on a serial queue, so nothing is written before the stored history has loaded, and a session recorded mid-load is merged in, not lost.
+- `recordSession` updates memory immediately (`appendSession`), then `put`s that one row. Writes are idempotent per `endedAt`, so two tabs appending can't lose each other's rows (the old read-modify-write blob could).
+- **Failures never reach React.** Storage errors are `console.warn`ed and surface as `lastWriteError` (shown in Settings → Practice History). The session still counts in memory for the visit.
+- **Quota:** on `QuotaExceededError` the store deletes the oldest sessions (1, 2, 4, … per attempt) and retries until the write fits; memory is pruned to match and `lastWriteError` says how many were dropped. Rows beyond `SESSION_LEDGER_LIMIT` (500) are pruned inside the same transaction. "Oldest" is by instant (`compareSessionsNewestFirst`), not string order.
+- **Import/export** are async and keep the versioned JSON file format. Import validates first (a malformed file rejects and changes nothing), then merges and writes to IndexedDB; export reads from IndexedDB (plus anything not yet written).
+- **Legacy keys** `sacred-breath-stats` / `sacred-breath-session-ledger` are read once on first hydrate, folded into IndexedDB, then removed — only after the IndexedDB write succeeded. Nothing writes them any more; never reintroduce a history write to localStorage.
+- Streak/trend math is `aggregateSessionStats` / `getRollingDailyTrends` in `sessionLedger.ts`; the hook doesn't compute any of it.
+- Tests use `fake-indexeddb` (`import 'fake-indexeddb/auto'`); helpers are in `app/lib/__tests__/sessionDbTestUtils.ts`. The browser round-trip is `e2e/history-persistence.spec.ts`.
 
 ### `ExportStats.tsx`
 
@@ -528,7 +543,7 @@ Because `next.config.ts` sets `output: 'export'`, the `out/` folder is a complet
 
 - `deploy.py` requires `DEPLOY_TOKEN` to be set in the environment (`export DEPLOY_TOKEN=...`) and refuses to run without it. **Never** hardcode a token value in this file or commit one — the repo's CI runs gitleaks and GitHub push protection to catch this.
 - The app runs entirely client-side after build; there is no server-side API or database.
-- `localStorage` is used for stats and voice settings; no sensitive data is stored.
+- Practice history lives in IndexedDB on the device and never leaves it; `localStorage` holds only small preferences (voice, renderer, instructor, last session). No sensitive data is stored.
 
 ---
 
@@ -554,7 +569,10 @@ Because `next.config.ts` sets `output: 'export'`, the `out/` folder is a complet
 | `app/hooks/useBreathTimer.ts` | Active breath timing, schedule, session auto-end | **Active** |
 | `app/hooks/useBreathAudio.ts` | Phase chimes + ambient drone | **Active** |
 | `app/hooks/useVoiceGuidance.ts` | Speech synthesis guidance | **Active** |
-| `app/hooks/useSessionStats.ts` | localStorage stats & streak | **Active** |
+| `app/hooks/useSessionStats.ts` | IndexedDB-backed practice history, stats & streak, import/export | **Active** |
+| `app/lib/idbSessionStore.ts` | IndexedDB store for the session ledger (quota-aware, capped) | **Active** |
+| `app/lib/legacyHistoryMigration.ts` | One-time localStorage → IndexedDB history migration | **Active** |
+| `app/lib/sessionLedger.ts` | Pure ledger model: validate, append, merge, aggregate | **Active** |
 | `app/hooks/useRippleAudio.ts` | Interactive ripple sound | **Active** |
 | `app/hooks/usePracticeSession.ts` | Technique selection, favorites, start/pause/program handlers | **Active** |
 | `app/features/session/SessionProvider.tsx` | Context: `useBreathTimer` + derived intensity (`useSession()`) | **Active** |
