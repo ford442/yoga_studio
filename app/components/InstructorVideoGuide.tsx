@@ -44,6 +44,8 @@ interface InstructorVideoGuideProps {
   onDragOffset: (offset: { x: number; y: number }) => void;
   /** Underlay video opacity from the composition mix (backs off on dense scenes). */
   underlayOpacity?: number;
+  /** CSS brightness() for the figure, from composeVisualMix; defaults to following `intensity`. */
+  brightness?: number;
 }
 
 const PIP_WIDTH: Record<InstructorPipSize, string> = {
@@ -94,6 +96,7 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   intensity,
   onDragOffset,
   underlayOpacity = 0.22,
+  brightness,
 }) => {
   const style = getInstructorStyleForPose(figurePose);
   const styleId = style.id;
@@ -296,7 +299,7 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   const stack = (
     <div
       className="absolute inset-0"
-      style={{ filter: `brightness(${(0.9 + 0.18 * clamp(intensity, 0, 1)).toFixed(3)})` }}
+      style={{ filter: `brightness(${(brightness ?? 0.9 + 0.18 * clamp(intensity, 0, 1)).toFixed(3)})` }}
     >
       {back && renderVideo(back, false)}
       {renderVideo(front, true)}

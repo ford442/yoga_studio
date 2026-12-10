@@ -93,6 +93,16 @@ never "sheds" knobs that do nothing there.
   pipelines per format. It is a follow-up behind `matchMedia('(dynamic-range: high)')`.
 - OffscreenCanvas + Worker render path (issue stretch goal).
 
+## Layer order and performance caps
+
+Practice-screen order, bottom to top: plate → instructor underlay → scene
+pass → geometry overlay pass → optional post (bloom + tone map, breath field
+HDR only) → CSS wash → particle bursts → UI. The governor sheds field tiers
+(particles, bloom, HDR) before resolution, can turn off the overlay pass, and
+stops instructor video decode on CPU pressure; each is independent. Per-layer
+GPU ms is shown in the diagnostics *Layers* row. Details, budgets and the
+breath-driven mix: `docs/visual-composition.md`.
+
 ## Legacy reference shaders (`archive/shaders/legacy/`)
 
 These were earlier iterations or direct GLSL-to-WGSL ports. They are kept for historical context but are **not loaded** by the app.

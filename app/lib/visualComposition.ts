@@ -9,6 +9,7 @@
 
 import type { InstructorLayout, InstructorPipSize } from '../types/instructorVideo';
 import type { BreathFieldMode } from '../types/renderer';
+import type { VisualLayer } from '../renderer/types';
 
 export interface CompositionTechnique {
   strengthLevel?: number;
@@ -43,6 +44,11 @@ export interface CompositionInput {
   };
   /** Frame governor's CPU-relief verdict: false = stop decoding video. */
   governorAllowsVideo: boolean;
+  /**
+   * Shared breath state from `useSession()`: 0..1 intensity (see
+   * `computeIntensity`). Omitted = resting (0.3), used when idle/prerendering.
+   */
+  breathIntensity?: number;
 }
 
 export interface VisualMix {
@@ -50,6 +56,8 @@ export interface VisualMix {
   complexity: number;
   /** 0..1 how hard the supporting layers back off (smoothstep of complexity). */
   pressure: number;
+  /** 0..1 breath energy the supporting layers follow (0 while lighter visuals is on). */
+  breathLift: number;
   /** Final photo-plate opacity; 0 hides (and unmounts) the plate. */
   plateOpacity: number;
   /** Colour-grade overlay that pulls the plate toward the theme's temperature. */
@@ -61,7 +69,13 @@ export interface VisualMix {
   /** Darkness of the soft scrim right behind the phase label/countdown, 0..1. */
   focusScrim: number;
   /** Instructor video: `off` unmounts it (no decode). */
-  video: { mode: 'off' | InstructorLayout; pipSize: InstructorPipSize; underlayOpacity: number };
+  video: {
+    mode: 'off' | InstructorLayout;
+    pipSize: InstructorPipSize;
+    underlayOpacity: number;
+    /** CSS brightness() for the figure, following the breath. */
+    brightness: number;
+  };
   particleBursts: boolean;
   kenBurns: boolean;
 }
@@ -107,6 +121,8 @@ export function sceneComplexity(technique: CompositionTechnique, breathField: Br
 export function composeVisualMix(input: CompositionInput): VisualMix {
   const { technique, plate, lighterVisuals, smallScreen, instructor } = input;
   const complexity = sceneComplexity(technique, input.breathField);
+  // Lighter visuals freezes the breath modulation (no pulsing layers).
+  const breathLift = lighterVisuals ? 0 : clamp01(input.breathIntensity ?? 0.3);
   const pressure = smoothstep(0.3, 0.8, complexity);
 
   // --- Photo plate ---------------------------------------------------------
@@ -121,7 +137,13 @@ export function composeVisualMix(input: CompositionInput): VisualMix {
     const clash = clamp01(Math.abs(plate.warmth - warmthOf(themeRgb)) / 2);
     gradeAlpha = 0.28 * clash;
     plateOpacity =
-      plate.maxOpacity * lumaFactor * (1 - 0.45 * pressure) * (1 - 0.25 * clash) * (smallScreen ? 0.8 : 1);
+      plate.maxOpacity *
+      lumaFactor *
+      (1 - 0.45 * pressure) *
+      (1 - 0.25 * clash) *
+      (smallScreen ? 0.8 : 1) *
+      // The plate breathes with the scene: a quiet room on the exhale.
+      (0.85 + 0.15 * breathLift);
   }
 
   // --- Instructor video ----------------------------------------------------
@@ -132,7 +154,8 @@ export function composeVisualMix(input: CompositionInput): VisualMix {
     videoMode = instructor.layout === 'underlay' && (lighterVisuals || smallScreen) ? 'pip' : instructor.layout;
   }
   const pipSize: InstructorPipSize = smallScreen ? 'sm' : instructor.pipSize;
-  const underlayOpacity = videoMode === 'underlay' ? 0.22 * (1 - 0.5 * pressure) : 0;
+  // The underlay recedes on the inhale peak so it never competes with the scene.
+  const underlayOpacity = videoMode === 'underlay' ? 0.22 * (1 - 0.5 * pressure) * (1 - 0.2 * breathLift) : 0;
 
   const hasBackdrop = plateOpacity > 0.01 || underlayOpacity > 0;
   const plateBrightness = plate && plateOpacity > 0 ? plate.luminance * plateOpacity : 0;
@@ -140,13 +163,45 @@ export function composeVisualMix(input: CompositionInput): VisualMix {
   return {
     complexity,
     pressure,
+    breathLift,
     plateOpacity,
     plateGrade: { color: `rgb(${themeRgb.join(', ')})`, alpha: plateOpacity > 0 ? gradeAlpha : 0 },
     sceneBlend: hasBackdrop ? 'screen' : 'normal',
     washOpacity: 0.42 + 0.18 * pressure,
     focusScrim: clamp01(0.3 + 0.3 * pressure + 1.5 * plateBrightness),
-    video: { mode: videoMode, pipSize, underlayOpacity },
+    video: { mode: videoMode, pipSize, underlayOpacity, brightness: 0.9 + 0.18 * breathLift },
     particleBursts: !lighterVisuals,
     kenBurns: !lighterVisuals,
   };
+}
+
+/** Layer graph for the practice screen, bottom to top (z-order follows `--layer-*` in globals.css). */
+export function describeLayers(
+  mix: VisualMix,
+  governor: { overlayEnabled: boolean; bloomLevels: number; gpuPassBreakdown: Readonly<Record<string, number>> | null },
+): VisualLayer[] {
+  const gpu = governor.gpuPassBreakdown;
+  // Labels are the FramePass labels (gpuTimestamps / passes / breathField).
+  const gpuMs = (...labels: string[]) => {
+    if (!gpu) return null;
+    const hits = labels.filter((label) => label in gpu);
+    return hits.length ? hits.reduce((sum, label) => sum + gpu[label], 0) : null;
+  };
+  return [
+    { id: 'plate', kind: 'css', zIndexVar: '--layer-plate', opacity: mix.plateOpacity, blendMode: 'normal', enabled: mix.plateOpacity > 0, gpuMs: null },
+    {
+      id: 'instructor',
+      kind: 'video',
+      zIndexVar: mix.video.mode === 'pip' ? '--layer-pip' : '--layer-video',
+      opacity: mix.video.mode === 'underlay' ? mix.video.underlayOpacity : mix.video.mode === 'off' ? 0 : 1,
+      blendMode: 'normal',
+      enabled: mix.video.mode !== 'off',
+      gpuMs: null,
+    },
+    { id: 'scene', kind: 'gpu', zIndexVar: '--layer-scene', opacity: 1, blendMode: mix.sceneBlend, enabled: true, gpuMs: gpuMs('scene', 'field-sim', 'particles') },
+    { id: 'overlay', kind: 'gpu', zIndexVar: '--layer-scene', opacity: 1, blendMode: 'screen', enabled: governor.overlayEnabled, gpuMs: gpuMs('overlay') },
+    { id: 'post', kind: 'gpu', zIndexVar: '--layer-scene', opacity: 1, blendMode: 'normal', enabled: governor.bloomLevels > 0, gpuMs: gpuMs('bloom', 'tonemap') },
+    { id: 'wash', kind: 'css', zIndexVar: '--layer-wash', opacity: mix.washOpacity, blendMode: 'normal', enabled: true, gpuMs: null },
+    { id: 'bursts', kind: 'css', zIndexVar: '--layer-fx', opacity: 1, blendMode: 'normal', enabled: mix.particleBursts, gpuMs: null },
+  ];
 }

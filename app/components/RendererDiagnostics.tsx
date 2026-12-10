@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { describeLayers, type VisualMix } from '../lib/visualComposition';
 import { PARTICLE_COUNTS } from '../renderer/frameGovernor';
 import {
   GPU_FAILURE_STAGE_LABEL,
@@ -9,6 +10,8 @@ import {
 
 interface RendererDiagnosticsProps {
   state: RendererDiagnosticsState | null;
+  /** Page composition; when given, a per-layer row is shown. */
+  mix?: VisualMix;
 }
 
 /** Always-on GPU failure banner (not gated on the diagnostics toggle). */
@@ -36,7 +39,7 @@ export function GpuErrorBanner({ state }: RendererDiagnosticsProps) {
 const qualityLabel = (preset: number): string =>
   preset >= 0.5 ? 'high' : 'mobile';
 
-export default function RendererDiagnostics({ state }: RendererDiagnosticsProps) {
+export default function RendererDiagnostics({ state, mix }: RendererDiagnosticsProps) {
   if (!state) return null;
 
   const modeText =
@@ -98,6 +101,21 @@ export default function RendererDiagnostics({ state }: RendererDiagnosticsProps)
               ? ` · particles ${PARTICLE_COUNTS[state.breathField.particleLevel] ?? 0} · bloom ${state.breathField.bloomLevels} · ${state.breathField.hdrEnabled ? 'HDR' : 'SDR'}`
               : ''}
             {state.breathField.reason ? ` · ${state.breathField.reason}` : ''}
+          </div>
+        )}
+        {mix && (
+          <div className="max-w-[320px] leading-tight" data-testid="layer-graph">
+            Layers:{' '}
+            {describeLayers(mix, {
+              overlayEnabled: state.overlayEnabled,
+              bloomLevels: state.breathField.status === 'on' ? state.breathField.bloomLevels : 0,
+              gpuPassBreakdown: state.gpuPassBreakdown,
+            })
+              .filter((layer) => layer.enabled)
+              .map((layer) =>
+                `${layer.id}${layer.kind === 'gpu' ? '' : ` ${layer.opacity.toFixed(2)}`}${layer.gpuMs !== null ? ` ${layer.gpuMs.toFixed(1)}ms` : ''}`,
+              )
+              .join(' · ')}
           </div>
         )}
         <div>
