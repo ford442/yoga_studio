@@ -9,6 +9,7 @@ import {
   mountRenderer,
 } from '../selectBackend';
 import { WebGPUBackend } from '../webgpuBackend';
+import { GpuStageError } from '../gpuValidation';
 import { WebGL2Backend } from '../webgl2Backend';
 import { StaticBackend } from '../staticBackend';
 import type { RendererBackendContext } from '../types';
@@ -67,8 +68,17 @@ describe('pickInitialMode', () => {
 });
 
 describe('getNextMode', () => {
-  it('hard-fails webgpu to static so WebGL cannot hide a compile miss', () => {
-    expect(getNextMode('webgpu', fullCaps)).toBe('static');
+  it('falls back webgpu to webgl2 when the device/adapter is the problem', () => {
+    expect(getNextMode('webgpu', fullCaps)).toBe('webgl2');
+    expect(getNextMode('webgpu', fullCaps, 'device')).toBe('webgl2');
+  });
+
+  it('hard-fails webgpu shader/pipeline errors to static so WebGL cannot hide a compile miss', () => {
+    expect(getNextMode('webgpu', fullCaps, 'module')).toBe('static');
+    expect(getNextMode('webgpu', fullCaps, 'pipeline')).toBe('static');
+  });
+
+  it('falls webgl2 to static', () => {
     expect(getNextMode('webgl2', fullCaps)).toBe('static');
   });
 
@@ -187,7 +197,20 @@ describe('mountRenderer', () => {
     const onFallback = vi.fn();
     const unmount = mountRenderer({ mode: 'webgpu', caps: fullCaps, onFallback, ...baseCtx() });
 
-    expect(onFallback).toHaveBeenCalledWith('static', 'WebGPU device was lost.');
+    expect(onFallback).toHaveBeenCalledWith('webgl2', 'WebGPU device was lost.');
+    unmount();
+  });
+
+  it('skips WebGL2 when WebGPU fails at the shader module stage', () => {
+    vi.spyOn(WebGPUBackend.prototype, 'start').mockImplementation(async (ctx) => {
+      ctx.onFatalError('WebGPU shader module failed.', new GpuStageError('module', 'bad wgsl'));
+    });
+    vi.spyOn(WebGPUBackend.prototype, 'stop').mockImplementation(() => {});
+
+    const onFallback = vi.fn();
+    const unmount = mountRenderer({ mode: 'webgpu', caps: fullCaps, onFallback, ...baseCtx() });
+
+    expect(onFallback).toHaveBeenCalledWith('static', 'WebGPU shader module failed.');
     unmount();
   });
 

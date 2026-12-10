@@ -3,6 +3,8 @@ import { StaticBackend } from './staticBackend';
 import type { RendererBackend, RendererBackendContext } from './types';
 import { WebGL2Backend } from './webgl2Backend';
 import { WebGPUBackend } from './webgpuBackend';
+import { GpuStageError } from './gpuValidation';
+import type { GpuFailureStage } from '../types/renderer';
 
 export interface RendererCapabilities {
   webgpu: boolean;
@@ -42,11 +44,21 @@ export const fallbackOrder = (caps: RendererCapabilities): RendererMode[] => {
 /** The mode to try first, given capabilities. */
 export const pickInitialMode = (caps: RendererCapabilities): RendererMode => fallbackOrder(caps)[0];
 
-/** The next mode to try after `mode` fails. Terminal at 'static'.
- *  If WebGPU was attempted (Chrome/Edge), skip WebGL so compile/pipeline misses
- *  are not hidden behind a silent GL fallback. Recovery retries WebGPU only. */
-export const getNextMode = (mode: RendererMode, caps: RendererCapabilities): RendererMode => {
-  if (mode === 'webgpu') return 'static';
+/**
+ * The next mode to try after `mode` fails. Terminal at 'static'.
+ *
+ * WebGPU failing at the `device` stage (no adapter, device creation refused,
+ * device lost and not recoverable) says nothing about the shader, so a working
+ * WebGL2 context is a legitimate fallback. A `module` / `pipeline` failure is a
+ * shader bug: skip WebGL so it is not hidden behind a silent GL fallback.
+ * Recovery retries WebGPU only.
+ */
+export const getNextMode = (
+  mode: RendererMode,
+  caps: RendererCapabilities,
+  stage: GpuFailureStage = 'device',
+): RendererMode => {
+  if (mode === 'webgpu') return stage === 'device' && caps.webgl2 ? 'webgl2' : 'static';
   const order = fallbackOrder(caps);
   const index = order.indexOf(mode);
   if (index === -1 || index === order.length - 1) return 'static';
@@ -86,7 +98,8 @@ export const mountRenderer = (options: MountRendererOptions): (() => void) => {
     onFatalError: (reason, error) => {
       if (stopped) return;
       console.error(`[renderer] ${mode} backend failed: ${reason}`, error);
-      onFallback(getNextMode(mode, caps), reason);
+      const stage: GpuFailureStage = error instanceof GpuStageError ? error.stage : 'device';
+      onFallback(getNextMode(mode, caps, stage), reason);
     },
   };
 
