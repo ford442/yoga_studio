@@ -32,6 +32,8 @@ interface UseVisualCompositionArgs {
   instructor: Pick<InstructorVideoSettings, 'enabled' | 'layout' | 'pipSize'>;
   /** `renderer.diagnostics?.instructorVideoEnabled`; missing = allowed. */
   governorAllowsVideo?: boolean;
+  /** Shared breath intensity from `useSession()`; omitted = resting. */
+  breathIntensity?: number;
 }
 
 /**
@@ -45,6 +47,7 @@ export function useVisualComposition({
   lighterVisuals,
   instructor,
   governorAllowsVideo = true,
+  breathIntensity,
 }: UseVisualCompositionArgs): { mix: VisualMix; cssVars: CSSProperties } {
   const smallScreen = useSmallScreen();
   const { strengthLevel, geometryDensity, interference, shaderPath, theme } = mode;
@@ -68,11 +71,13 @@ export function useVisualComposition({
       smallScreen,
       instructor: { enabled, layout, pipSize },
       governorAllowsVideo,
+      breathIntensity,
     });
     const cssVars = {
       '--scene-blend': mix.sceneBlend,
       '--wash-opacity': mix.washOpacity.toFixed(3),
       '--focus-scrim': mix.focusScrim.toFixed(3),
+      '--breath-lift': mix.breathLift.toFixed(3),
     } as CSSProperties;
     return { mix, cssVars };
   }, [
@@ -89,5 +94,6 @@ export function useVisualComposition({
     layout,
     pipSize,
     governorAllowsVideo,
+    breathIntensity,
   ]);
 }

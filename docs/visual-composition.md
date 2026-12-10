@@ -32,6 +32,32 @@ black (`multiply`) or nearly black (`soft-light`, `overlay`). The plate's
 `blendMode` now applies to its theme/chakra tint and colour grade, where it has
 something to blend against.
 
+## Breath drives the mix
+
+`composeVisualMix()` also takes `breathIntensity` (from `useSession()`'s
+`computeIntensity`, only while a session runs; idle = 0.3). It becomes
+`mix.breathLift`, which the layers follow from one place:
+
+| Layer | Follows breath by |
+|---|---|
+| Photo plate | opacity × (0.85 + 0.15·lift) |
+| Instructor underlay | opacity × (1 − 0.2·lift): recedes on the inhale peak |
+| Instructor figure | `brightness(0.9 + 0.18·lift)` |
+| CSS | `--breath-lift` on `<main>` for any future layer |
+| Scene shader | already reads `intensity` through the uniform buffer |
+
+Lighter visuals forces `breathLift = 0`, so nothing pulses.
+
+## Layer graph and diagnostics
+
+`describeLayers(mix, governor)` returns the stack as `VisualLayer` descriptors
+(`app/renderer/types.ts`): id, kind (`css`/`video`/`gpu`), `--layer-*` z-index
+var, opacity, blend, enabled, and measured GPU ms for GPU layers (summed from
+the `FramePass` labels: scene = `scene`+`field-sim`+`particles`, post =
+`bloom`+`tonemap`). The diagnostics panel prints it as the *Layers* row. The
+governor switches the post pass (bloom levels → 0) and the instructor layer
+(`instructorVideoEnabled` relief) independently.
+
 ## Response to complexity
 
 `sceneComplexity()` scores a technique 0..1 from `geometryDensity`,

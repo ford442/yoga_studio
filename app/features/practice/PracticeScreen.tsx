@@ -65,6 +65,7 @@ export default function PracticeScreen() {
     lighterVisuals,
     instructor: instructor.settings,
     governorAllowsVideo: renderer.diagnostics?.instructorVideoEnabled,
+    breathIntensity: isRunning ? intensity : undefined,
   });
 
   return (
@@ -87,6 +88,7 @@ export default function PracticeScreen() {
           layout={mix.video.mode === 'off' ? instructor.settings.layout : mix.video.mode}
           pipSize={mix.video.pipSize}
           underlayOpacity={mix.video.underlayOpacity}
+          brightness={mix.video.brightness}
           pipCorner={instructor.settings.pipCorner}
           pipDragOffset={instructor.settings.pipDragOffset}
           audioEnabled={instructor.settings.audioEnabled}
@@ -233,7 +235,7 @@ export default function PracticeScreen() {
       />
 
       <GpuErrorBanner state={renderer.diagnostics} />
-      {renderer.settings.showDiagnostics && <RendererDiagnostics state={renderer.diagnostics} />}
+      {renderer.settings.showDiagnostics && <RendererDiagnostics state={renderer.diagnostics} mix={mix} />}
 
       <InstallPrompt />
     </main>

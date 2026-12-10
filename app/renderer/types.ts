@@ -43,3 +43,21 @@ export interface RendererBackend {
 }
 
 export type GLUniforms = Record<string, WebGLUniformLocation | null>;
+
+/**
+ * One layer of the practice-screen compositor, described rather than owned:
+ * CSS/video layers are React components, GPU layers are `FramePass`es. Built
+ * by `describeLayers()` in app/lib/visualComposition.ts.
+ */
+export interface VisualLayer {
+  id: 'plate' | 'instructor' | 'scene' | 'overlay' | 'post' | 'wash' | 'bursts';
+  kind: 'css' | 'video' | 'gpu';
+  /** CSS custom property in globals.css holding this layer's z-index. */
+  zIndexVar: `--layer-${string}`;
+  opacity: number;
+  blendMode: 'normal' | 'screen';
+  /** False when lighter visuals, the governor or settings have switched it off. */
+  enabled: boolean;
+  /** Last measured GPU time (ms) for GPU layers with `timestamp-query`; null otherwise. */
+  gpuMs: number | null;
+}

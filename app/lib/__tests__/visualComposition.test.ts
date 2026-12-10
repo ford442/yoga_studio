@@ -3,6 +3,7 @@ import {
   TARGET_PLATE_LUMA,
   THEME_GRADE_RGB,
   composeVisualMix,
+  describeLayers,
   sceneComplexity,
   warmthOf,
   type CompositionInput,
@@ -137,5 +138,47 @@ describe('plate warmth data', () => {
   it('theme temperatures read the way they look', () => {
     expect(warmthOf(THEME_GRADE_RGB[1])).toBeGreaterThan(0.5); // golden
     expect(warmthOf(THEME_GRADE_RGB[2])).toBeLessThan(-0.5); // ocean
+  });
+});
+
+describe('breath-driven composition', () => {
+  it('lifts the plate and the figure on the inhale peak and lets the underlay recede', () => {
+    const low = composeVisualMix({ ...base, breathIntensity: 0 });
+    const high = composeVisualMix({ ...base, breathIntensity: 1 });
+    expect(high.breathLift).toBe(1);
+    expect(high.plateOpacity).toBeGreaterThan(low.plateOpacity);
+    expect(high.video.brightness).toBeGreaterThan(low.video.brightness);
+    expect(high.video.underlayOpacity).toBeLessThan(low.video.underlayOpacity);
+  });
+
+  it('rests at 0.3 when no breath state is given, and freezes under lighter visuals', () => {
+    expect(composeVisualMix(base).breathLift).toBeCloseTo(0.3);
+    const a = composeVisualMix({ ...base, lighterVisuals: true, breathIntensity: 0 });
+    const b = composeVisualMix({ ...base, lighterVisuals: true, breathIntensity: 1 });
+    expect(a).toEqual(b);
+  });
+});
+
+describe('describeLayers', () => {
+  const governor = { overlayEnabled: true, bloomLevels: 4, gpuPassBreakdown: { scene: 1.5, overlay: 0.25, bloom: 0.5, tonemap: 0.25 } };
+
+  it('lists layers bottom to top with per-layer GPU time', () => {
+    const layers = describeLayers(composeVisualMix(base), governor);
+    expect(layers.map((l) => l.id)).toEqual(['plate', 'instructor', 'scene', 'overlay', 'post', 'wash', 'bursts']);
+    const byId = Object.fromEntries(layers.map((l) => [l.id, l]));
+    expect(byId.scene.gpuMs).toBe(1.5);
+    expect(byId.post.gpuMs).toBe(0.75);
+    expect(byId.plate.gpuMs).toBeNull();
+    expect(byId.scene.blendMode).toBe('screen');
+  });
+
+  it('lets the governor switch the post pass and instructor layer off independently', () => {
+    const noPost = describeLayers(composeVisualMix(base), { ...governor, bloomLevels: 0 });
+    expect(noPost.find((l) => l.id === 'post')?.enabled).toBe(false);
+    expect(noPost.find((l) => l.id === 'instructor')?.enabled).toBe(true);
+
+    const noVideo = describeLayers(composeVisualMix({ ...base, governorAllowsVideo: false }), governor);
+    expect(noVideo.find((l) => l.id === 'instructor')?.enabled).toBe(false);
+    expect(noVideo.find((l) => l.id === 'post')?.enabled).toBe(true);
   });
 });
