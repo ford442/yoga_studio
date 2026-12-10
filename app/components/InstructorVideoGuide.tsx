@@ -11,7 +11,7 @@ import {
   SYNC_MIN_PHASE_SEC,
   clamp,
   computePlaybackRate,
-  computeTargetTimeFromElapsed,
+  computeStartTime,
 } from '../lib/instructorSync';
 import type { BreathPhase, PhaseSnapshot } from '../hooks/useBreathTimer';
 import type {
@@ -185,20 +185,29 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
       if (v && clip && v.readyState >= 1) {
         const synced = st.isRunning && st.phaseDurationSec > SYNC_MIN_PHASE_SEC;
         if (synced) {
-          v.loop = false;
           if (v.readyState >= 2) {
             const action = computePlaybackRate({
               phaseElapsedSec: st.phaseElapsedSec,
               phaseDurationSec: st.phaseDurationSec,
               clipDuration: clip.duration,
               currentTime: v.currentTime,
+              kind: clip.kind,
             });
             if ('seekTo' in action) {
+              v.loop = false;
               try { v.currentTime = action.seekTo; } catch { /* seeking guard */ }
-            } else if (Math.abs(v.playbackRate - action.rate) > RATE_APPLY_EPS) {
-              v.playbackRate = action.rate;
+            } else {
+              v.loop = action.loop === true;
+              if (Math.abs(v.playbackRate - action.rate) > RATE_APPLY_EPS) {
+                v.playbackRate = action.rate;
+              }
+              if (action.freeze) {
+                // Parked on the end pose: play() on an ended clip would restart it.
+                if (!v.paused) v.pause();
+              } else if (v.paused) {
+                v.play().catch(() => {});
+              }
             }
-            if (v.paused) v.play().catch(() => {});
           }
         } else {
           // Paused or free-form without an active phase: gentle ambient loop.
@@ -230,10 +239,11 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
       const st = readSyncState();
       if (st.isRunning && st.phaseDurationSec > SYNC_MIN_PHASE_SEC) {
         try {
-          el.currentTime = computeTargetTimeFromElapsed(
+          el.currentTime = computeStartTime(
             st.phaseElapsedSec,
             st.phaseDurationSec,
             frontClipRef.current.duration,
+            frontClipRef.current.kind,
           );
         } catch { /* not ready */ }
       }
