@@ -162,7 +162,7 @@ test.describe('app loads and controls render', () => {
     await context.close();
   });
 
-  test('hard-fails to static with a GPU banner when WebGPU adapter rejects', async ({ browser }) => {
+  test('falls back to WebGL2 (or static with a GPU banner) when WebGPU adapter rejects', async ({ browser }) => {
     const context = await browser.newContext();
     await context.addInitScript(() => {
       Object.defineProperty(navigator, 'gpu', {
@@ -198,12 +198,18 @@ test.describe('app loads and controls render', () => {
     if (await skipOnboarding.isVisible().catch(() => false)) await skipOnboarding.click();
 
     const container = failPage.locator('[data-renderer]').first();
-    await expect(container).toHaveAttribute('data-renderer', 'static');
+    // A device-stage failure falls back to WebGL2 (static only if GL is missing too).
+    await expect(container).toHaveAttribute('data-renderer', /webgl2|static/);
     await expect(container).toHaveAttribute('data-gpu-failure-stage', 'device');
-    const banner = failPage.getByTestId('gpu-error-banner');
-    await expect(banner).toBeVisible();
-    await expect(banner).toHaveAttribute('data-gpu-failure-stage', 'device');
-    await expect(banner).toContainText('device');
+    if ((await container.getAttribute('data-renderer')) === 'webgl2') {
+      await expect(failPage.getByTestId('compat-mode-notice')).toBeVisible();
+      await expect(failPage.getByTestId('gpu-error-banner')).toHaveCount(0);
+    } else {
+      const banner = failPage.getByTestId('gpu-error-banner');
+      await expect(banner).toBeVisible();
+      await expect(banner).toHaveAttribute('data-gpu-failure-stage', 'device');
+      await expect(banner).toContainText('device');
+    }
     const probe = await failPage.evaluate(() => (
       window as unknown as { webgpuProbe?: { ok: boolean; stage: string } }
     ).webgpuProbe);

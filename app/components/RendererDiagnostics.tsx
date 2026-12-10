@@ -16,6 +16,19 @@ interface RendererDiagnosticsProps {
 
 /** Always-on GPU failure banner (not gated on the diagnostics toggle). */
 export function GpuErrorBanner({ state }: RendererDiagnosticsProps) {
+  // WebGL2 took over: the failure is still in the diagnostics probe, but the
+  // user only needs a quiet note, not an error.
+  if (state?.mode === 'webgl2') {
+    return (
+      <div
+        className="fixed top-4 left-1/2 z-40 -translate-x-1/2 rounded-full border border-white/10 bg-black/30 px-3 py-1 text-white/60 text-[11px] pointer-events-none backdrop-blur-sm"
+        data-testid="compat-mode-notice"
+        role="status"
+      >
+        Running in compatibility mode
+      </div>
+    );
+  }
   if (!state?.gpuFailureStage) return null;
   const firstError = state.compilationMessages.find((message) => message.type === 'error');
   const reason = state.gpuFailureReason ?? state.fallbackReason ?? 'WebGPU initialization failed.';

@@ -29,6 +29,14 @@ const base = (patch: Partial<RendererDiagnosticsState>): RendererDiagnosticsStat
 });
 
 describe('GpuErrorBanner', () => {
+  it('shows a quiet compatibility notice instead of the red banner once WebGL2 is active', () => {
+    render(
+      <GpuErrorBanner state={base({ mode: 'webgl2', gpuFailureStage: 'device', gpuFailureReason: 'WebGPU device failed.' })} />,
+    );
+    expect(screen.queryByTestId('gpu-error-banner')).toBeNull();
+    expect(screen.getByTestId('compat-mode-notice').textContent).toContain('compatibility mode');
+  });
+
   it('names shader module vs render pipeline vs device', () => {
     const { rerender } = render(
       <GpuErrorBanner state={base({ gpuFailureStage: 'module', gpuFailureReason: 'WebGPU shader module failed.' })} />,

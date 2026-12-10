@@ -275,7 +275,12 @@ export class WebGPUBackend implements RendererBackend {
     this.probeMessages = [];
     this.probeEnabledFeatures = undefined;
     this.probeCanvasConfig = undefined;
-    const adapter = await gpu.requestAdapter(getWebGPUAdapterOptions(ctx.performanceMode));
+    // Some drivers reject a powerPreference hint they can't honour; retry with
+    // browser defaults before giving up. (No software `forceFallbackAdapter`:
+    // a hardware WebGL2 context beats a CPU-rasterised WebGPU device.)
+    const adapter =
+      (await gpu.requestAdapter(getWebGPUAdapterOptions(ctx.performanceMode))) ??
+      (await gpu.requestAdapter());
     if (!adapter) throw new Error('No WebGPU adapter was returned.');
     if (!this.isCurrent(generation)) return;
     this.probeAdapterInfo = readAdapterInfo(adapter);
