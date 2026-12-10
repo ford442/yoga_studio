@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
   ANTICIPATION_LEAD_SEC,
+  END_POSE_MARGIN_SEC,
   HARD_SNAP_SEC,
   RATE_MAX,
   RATE_MIN,
   computePlaybackRate,
+  computeStartTime,
   computeTargetTime,
   computeTargetTimeFromElapsed,
 } from '../instructorSync';
@@ -248,5 +250,117 @@ describe('lockstep convergence over a phase', () => {
     for (const { drift } of settled) {
       expect(drift).toBeLessThanOrEqual(0.1);
     }
+  });
+});
+
+describe('short motion phases (fast-forward to end pose)', () => {
+  const clipDuration = 6.042; // every shipped clip
+
+  it('1s inhale seeks to the end pose once, then parks without further seeks', () => {
+    const phaseDurationSec = 1;
+    let currentTime = 0;
+    let seeks = 0;
+    let frozenFrames = 0;
+
+    for (let elapsed = 0; elapsed <= phaseDurationSec; elapsed += 1 / 60) {
+      const action = computePlaybackRate({
+        phaseElapsedSec: elapsed,
+        phaseDurationSec,
+        clipDuration,
+        currentTime,
+        kind: 'motion',
+      });
+      if ('seekTo' in action) {
+        seeks += 1;
+        currentTime = action.seekTo;
+      } else {
+        expect(action.freeze).toBe(true);
+        frozenFrames += 1;
+        // A parked (or ended) clip does not advance past its last frame.
+        currentTime = Math.min(clipDuration, currentTime);
+      }
+    }
+
+    expect(seeks).toBe(1);
+    expect(frozenFrames).toBeGreaterThan(50);
+    expect(currentTime).toBeCloseTo(clipDuration - END_POSE_MARGIN_SEC, 5);
+  });
+
+  it('also settles when the clip ended on its own (currentTime == duration)', () => {
+    const action = computePlaybackRate({
+      phaseElapsedSec: 0.5,
+      phaseDurationSec: 1,
+      clipDuration,
+      currentTime: clipDuration,
+    });
+    expect(action).toEqual({ rate: 1, freeze: true });
+  });
+
+  it('mounts a short-phase clip directly on the end pose', () => {
+    expect(computeStartTime(0, 1, clipDuration)).toBeCloseTo(clipDuration - END_POSE_MARGIN_SEC, 5);
+  });
+
+  it('stays timer-locked right at the RATE_MAX boundary', () => {
+    const phaseDurationSec = clipDuration / RATE_MAX;
+    const result = computePlaybackRate({
+      phaseElapsedSec: 0.5,
+      phaseDurationSec: phaseDurationSec + 0.01,
+      clipDuration,
+      currentTime: computeTargetTimeFromElapsed(0.5, phaseDurationSec + 0.01, clipDuration),
+    });
+    expect('rate' in result && !result.freeze).toBe(true);
+  });
+});
+
+describe('hold clips', () => {
+  const clipDuration = 6.042;
+
+  it('15s hold loops at natural speed (1x), never time-stretched', () => {
+    for (const elapsed of [0, 3, 7.5, 14.9]) {
+      const result = computePlaybackRate({
+        phaseElapsedSec: elapsed,
+        phaseDurationSec: 15,
+        clipDuration,
+        currentTime: (elapsed % clipDuration) + 0.3, // any drift is ignored
+        kind: 'hold',
+      });
+      expect(result).toEqual({ rate: 1, loop: true });
+    }
+  });
+
+  it('1s hold is also 1x (no 6x stretch, no seeks)', () => {
+    const result = computePlaybackRate({
+      phaseElapsedSec: 0.4,
+      phaseDurationSec: 1,
+      clipDuration,
+      currentTime: 0.4,
+      kind: 'hold',
+    });
+    expect(result).toEqual({ rate: 1, loop: true });
+  });
+
+  it('starts at the loop position implied by elapsed time', () => {
+    expect(computeStartTime(0, 15, clipDuration, 'hold')).toBe(0);
+    expect(computeStartTime(7, 15, clipDuration, 'hold')).toBeCloseTo(7 - clipDuration, 5);
+  });
+});
+
+describe('normal motion phase is unchanged', () => {
+  it('4s inhale on a 6.042s clip stays on the rate path at clip/phase', () => {
+    const clipDuration = 6.042;
+    const phaseDurationSec = 4;
+    const elapsed = 1.5;
+    const target = computeTargetTimeFromElapsed(elapsed, phaseDurationSec, clipDuration);
+
+    const result = computePlaybackRate({
+      phaseElapsedSec: elapsed,
+      phaseDurationSec,
+      clipDuration,
+      currentTime: target,
+      kind: 'motion',
+    });
+
+    expect(result).toEqual({ rate: clipDuration / phaseDurationSec });
+    expect(computeStartTime(elapsed, phaseDurationSec, clipDuration)).toBe(target);
   });
 });

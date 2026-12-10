@@ -1,4 +1,5 @@
 import type { BreathPhase } from '../hooks/useBreathTimer';
+import type { InstructorClipKind } from '../lib/instructorSync';
 import clipManifest from './instructorClips.generated.json' with { type: 'json' };
 
 export interface InstructorClip {
@@ -32,6 +33,12 @@ export interface InstructorPhaseClip {
   /** Intrinsic authored duration in seconds, sourced from instructorClips.generated.json. */
   duration: number;
   label: string;
+  /**
+   * `motion`: a full-phase performance, timer-locked via playbackRate + seek.
+   * `hold`: a still pose that loops at natural speed (1×) for however long the
+   * phase lasts — never time-stretched.
+   */
+  kind: InstructorClipKind;
 }
 
 export type InstructorPhaseClips = Record<BreathPhase, InstructorPhaseClip>;
@@ -42,7 +49,11 @@ export interface InstructorStyle {
   clips: InstructorPhaseClips;
 }
 
-const clip = (base: string, label: string): InstructorPhaseClip => {
+const clip = (
+  base: string,
+  label: string,
+  kind: InstructorClipKind = 'motion',
+): InstructorPhaseClip => {
   const info = CLIP_MANIFEST[base];
   if (!info) {
     throw new Error(
@@ -56,6 +67,7 @@ const clip = (base: string, label: string): InstructorPhaseClip => {
     poster: `instructor/${base}.webp`,
     duration: info.duration,
     label,
+    kind,
   };
 };
 
@@ -73,9 +85,9 @@ const SERENE: InstructorStyle = {
   label: 'Serene guide',
   clips: {
     inhale: clip('raise_arms', 'Inhale · arms rise'),
-    hold1: clip('arms_up', 'Hold · arms high'),
+    hold1: clip('arms_up', 'Hold · arms high', 'hold'),
     exhale: clip('lower_arms', 'Exhale · arms lower'),
-    hold2: clip('still_arms_down', 'Hold · stillness'),
+    hold2: clip('still_arms_down', 'Hold · stillness', 'hold'),
   },
 };
 

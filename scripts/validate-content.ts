@@ -541,6 +541,10 @@ function validateInstructorStyle(
       addError(result, `${clipPath}: "duration" must be a positive number`);
     }
 
+    if (clip.kind !== 'motion' && clip.kind !== 'hold') {
+      addError(result, `${clipPath}: "kind" must be "motion" or "hold"`);
+    }
+
     if ('src' in clip && isString(clip.src)) {
       assertFileExists(result, clip.src, clipPath);
     }
