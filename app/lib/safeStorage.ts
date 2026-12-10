@@ -1,13 +1,16 @@
 /** Best-effort localStorage helpers that never throw into React render/effects. */
 
+/**
+ * Recognises a quota failure from localStorage *or* IndexedDB. Matches by name
+ * rather than `instanceof DOMException`: errors that cross a realm boundary
+ * (iframes, jsdom, polyfills) are not instances of this realm's constructor.
+ */
 export const isQuotaExceededError = (error: unknown): boolean => {
-  if (!(error instanceof DOMException)) return false;
-  return (
-    error.name === 'QuotaExceededError' ||
-    error.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-    error.code === 22 ||
-    error.code === 1014
-  );
+  if (typeof error !== 'object' || error === null) return false;
+  const { name } = error as { name?: unknown };
+  if (name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED') return true;
+  if (typeof DOMException === 'undefined' || !(error instanceof DOMException)) return false;
+  return error.code === 22 || error.code === 1014;
 };
 
 export const safeGetItem = (key: string): string | null => {

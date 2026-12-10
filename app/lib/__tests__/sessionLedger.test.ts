@@ -3,12 +3,15 @@ import {
   SESSION_LEDGER_LIMIT,
   aggregateSessionStats,
   appendSession,
+  compareSessionsNewestFirst,
   createEmptyLedger,
   getRollingDailyTrends,
   getTechniqueTotals,
   mergeLedgers,
   migrateLegacyStats,
   parseLedgerJson,
+  parseSessionEntry,
+  sortAndCap,
   validateLedger,
   type SessionLedgerEnvelope,
   type SessionLogEntry,
@@ -134,5 +137,29 @@ describe('sessionLedger', () => {
     expect(() => parseLedgerJson(JSON.stringify({ version: 2, sessions: [] }))).toThrow('Unsupported');
     expect(() => validateLedger(envelope([entry('2026-07-20T10:00:00Z'), entry('2026-07-20T10:00:00Z')]))).toThrow('duplicate');
     expect(() => validateLedger(envelope([entry('2026-07-20T10:00:00Z', { breaths: 0 })]))).toThrow('invalid record');
+  });
+
+  it('orders by instant, not by string, when timestamps carry different offsets', () => {
+    // 20:00Z vs 23:00Z on 07-29 — but the first string sorts after the second.
+    const older = entry('2026-07-30T01:00:00.000+05:00');
+    const newer = entry('2026-07-29T23:00:00.000Z');
+    expect([older, newer].sort(compareSessionsNewestFirst)).toEqual([newer, older]);
+    expect(sortAndCap(envelope([older, newer])).sessions).toEqual([newer, older]);
+  });
+
+  it('caps at the newest SESSION_LEDGER_LIMIT sessions', () => {
+    const many = Array.from({ length: SESSION_LEDGER_LIMIT + 3 }, (_, index) =>
+      entry(new Date(Date.UTC(2026, 0, 1) + index * 86_400_000).toISOString()),
+    );
+    const capped = sortAndCap(envelope(many)).sessions;
+    expect(capped).toHaveLength(SESSION_LEDGER_LIMIT);
+    expect(capped[0]).toBe(many.at(-1));
+  });
+
+  it('exposes the strict entry parser used to vet stored rows', () => {
+    expect(parseSessionEntry(entry('2026-07-20T10:00:00.000Z', { programId: 'calm-week' }))).toMatchObject({ programId: 'calm-week' });
+    expect(parseSessionEntry({ ...entry('2026-07-20T10:00:00.000Z'), breaths: 0 })).toBeNull();
+    expect(parseSessionEntry({ ...entry('2026-07-20T10:00:00.000Z'), extra: 'dropped' })).not.toHaveProperty('extra');
+    expect(parseSessionEntry('nope')).toBeNull();
   });
 });

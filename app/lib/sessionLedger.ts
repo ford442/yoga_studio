@@ -2,7 +2,12 @@ import type { BreathSettings } from '../hooks/useBreathTimer';
 
 export const SESSION_LEDGER_VERSION = 1 as const;
 export const SESSION_LEDGER_LIMIT = 500;
-export const SESSION_LEDGER_STORAGE_KEY = 'sacred-breath-session-ledger';
+/**
+ * localStorage keys that earlier builds used for history. Nothing writes them
+ * any more: history lives in IndexedDB (`idbSessionStore.ts`) and these are
+ * only read once by `legacyHistoryMigration.ts`, then removed.
+ */
+export const LEGACY_LEDGER_STORAGE_KEY = 'sacred-breath-session-ledger';
 export const LEGACY_STATS_STORAGE_KEY = 'sacred-breath-stats';
 
 export interface SessionLogEntry {
@@ -93,7 +98,8 @@ const parseSettings = (value: unknown): BreathSettings | null => {
   return parsed;
 };
 
-const parseEntry = (value: unknown): SessionLogEntry | null => {
+/** Strict validator for one log row; returns a normalised copy or null. */
+export const parseSessionEntry = (value: unknown): SessionLogEntry | null => {
   if (!isRecord(value)) return null;
   const settings = parseSettings(value.settings);
   if (
@@ -138,7 +144,7 @@ const parseLedger = (value: unknown, capSessions: boolean): SessionLedgerEnvelop
     throw new Error('Unsupported or malformed session history file.');
   }
   const sessions = value.sessions.map((entry) => {
-    const parsed = parseEntry(entry);
+    const parsed = parseSessionEntry(entry);
     if (!parsed) throw new Error('Session history contains an invalid record.');
     return parsed;
   });
@@ -154,7 +160,7 @@ const parseLedger = (value: unknown, capSessions: boolean): SessionLedgerEnvelop
   const parsed = { version: SESSION_LEDGER_VERSION, sessions, ...(legacyBaseline ? { legacyBaseline } : {}) };
   return capSessions
     ? sortAndCap(parsed)
-    : { ...parsed, sessions: [...sessions].sort((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt) || b.endedAt.localeCompare(a.endedAt)) };
+    : { ...parsed, sessions: [...sessions].sort(compareSessionsNewestFirst) };
 };
 
 export const validateLedger = (value: unknown): SessionLedgerEnvelope => parseLedger(value, true);
@@ -169,18 +175,20 @@ export const parseLedgerJson = (json: string): SessionLedgerEnvelope => {
   return parseLedger(value, false);
 };
 
-const sortAndCap = (envelope: SessionLedgerEnvelope): SessionLedgerEnvelope => ({
+/** Newest first; the string tiebreak keeps equal instants in a stable order. */
+export const compareSessionsNewestFirst = (a: { endedAt: string }, b: { endedAt: string }): number =>
+  Date.parse(b.endedAt) - Date.parse(a.endedAt) || b.endedAt.localeCompare(a.endedAt);
+
+export const sortAndCap = (envelope: SessionLedgerEnvelope): SessionLedgerEnvelope => ({
   ...envelope,
-  sessions: [...envelope.sessions]
-    .sort((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt) || b.endedAt.localeCompare(a.endedAt))
-    .slice(0, SESSION_LEDGER_LIMIT),
+  sessions: [...envelope.sessions].sort(compareSessionsNewestFirst).slice(0, SESSION_LEDGER_LIMIT),
 });
 
 export const appendSession = (
   envelope: SessionLedgerEnvelope,
   entry: SessionLogEntry,
 ): SessionLedgerEnvelope => {
-  const parsed = parseEntry(entry);
+  const parsed = parseSessionEntry(entry);
   if (!parsed) return envelope;
   if (envelope.sessions.some((existing) => existing.endedAt === parsed.endedAt)) return envelope;
   return sortAndCap({ ...envelope, sessions: [...envelope.sessions, parsed] });
@@ -220,9 +228,7 @@ export const mergeLedgers = (
     }
   }
 
-  const combined = [...byTimestamp.values()].sort(
-    (a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt) || b.endedAt.localeCompare(a.endedAt),
-  );
+  const combined = [...byTimestamp.values()].sort(compareSessionsNewestFirst);
   const kept = combined.slice(0, SESSION_LEDGER_LIMIT);
   const keptTimestamps = new Set(kept.map((entry) => entry.endedAt));
   return {

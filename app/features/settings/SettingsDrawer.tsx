@@ -1,12 +1,13 @@
 'use client';
 
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import type { BreathSettings } from '../../hooks/useBreathTimer';
 import type { EnvironmentOverride } from '../../types/environment';
 import type { InstructorVideoSettings } from '../../types/instructorVideo';
 import type { RendererSettings, PerformanceMode } from '../../types/renderer';
 import { ENVIRONMENTS } from '../../data/environments';
 import type { SessionMode } from '../../types/sessionMode';
+import type { MergeResult } from '../../lib/sessionLedger';
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -23,7 +24,24 @@ interface SettingsDrawerProps {
   updateRendererSettings: (patch: Partial<RendererSettings>) => void;
   effectivePerformanceMode: PerformanceMode;
   isPerformanceForced: boolean;
+  /** Reads the saved history back as a JSON backup (rejects if it cannot). */
+  exportLedgerJson: () => Promise<string>;
+  /** Validates + merges a backup into saved history (rejects on a malformed file). */
+  importLedgerJson: (json: string) => Promise<MergeResult>;
+  /** Outcome of the last attempt to save history; null when it is working. */
+  historyError: string | null;
 }
+
+const describeImport = (result: MergeResult): string => {
+  const baseline = result.baseline === 'adopted'
+    ? ' Imported baseline adopted.'
+    : result.baseline === 'conflict'
+      ? ' Baseline conflict kept local history.'
+      : result.baseline === 'identical'
+        ? ' Identical baseline skipped.'
+        : '';
+  return `${result.imported} imported, ${result.duplicates} duplicates, ${result.conflicts} timestamp conflicts, ${result.capDiscarded} discarded by the 500-session cap.${baseline}`;
+};
 
 export default function SettingsDrawer({
   open,
@@ -40,8 +58,40 @@ export default function SettingsDrawer({
   updateRendererSettings,
   effectivePerformanceMode,
   isPerformanceForced,
+  exportLedgerJson,
+  importLedgerJson,
+  historyError,
 }: SettingsDrawerProps) {
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const [historyFeedback, setHistoryFeedback] = useState<string | null>(null);
+
   if (!open) return null;
+
+  const handleExport = async () => {
+    try {
+      const url = URL.createObjectURL(new Blob([await exportLedgerJson()], { type: 'application/json' }));
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `sacred-breath-history-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.click();
+      // Revoke on a later task: some browsers start the download asynchronously.
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+      setHistoryFeedback('History exported.');
+    } catch (error) {
+      setHistoryFeedback(error instanceof Error ? `Export failed: ${error.message}` : 'Export failed.');
+    }
+  };
+
+  const handleImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      setHistoryFeedback(describeImport(await importLedgerJson(await file.text())));
+    } catch (error) {
+      setHistoryFeedback(error instanceof Error ? `Import rejected: ${error.message}` : 'Import rejected.');
+    }
+  };
 
   return (
     <div className="fixed inset-0 bg-black/70 z-50 flex items-end">
@@ -260,10 +310,19 @@ export default function SettingsDrawer({
 
         <div className="mt-8 border-t border-white/10 pt-6">
           <p className="text-sm text-white/60 mb-3 tracking-wider">PRACTICE HISTORY</p>
-          <p className="mb-2 text-xs leading-relaxed text-white/45">
-            Session recording and history sync are paused while the practice companion is still in early preview.
-            Local session ledgers are not saved.
+          <p className="mb-4 text-xs leading-relaxed text-white/45">
+            Completed sessions are saved on this device only. Export a JSON backup, or import one to merge it in;
+            files are validated before any history changes.
           </p>
+          <div className="flex gap-2">
+            <button type="button" onClick={handleExport} className="flex-1 rounded-xl border border-cyan-300/30 bg-cyan-500/10 px-3 py-3 text-xs tracking-wider text-cyan-100 hover:bg-cyan-500/20">EXPORT JSON</button>
+            <button type="button" onClick={() => importInputRef.current?.click()} className="flex-1 rounded-xl border border-purple-300/30 bg-purple-500/10 px-3 py-3 text-xs tracking-wider text-purple-100 hover:bg-purple-500/20">IMPORT JSON</button>
+            <input ref={importInputRef} type="file" accept="application/json,.json" onChange={handleImport} className="sr-only" aria-label="Import practice history JSON" />
+          </div>
+          {historyError && (
+            <p role="alert" data-history-error className="mt-3 rounded-xl border border-amber-300/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-100">{historyError}</p>
+          )}
+          {historyFeedback && <p role="status" className="mt-3 rounded-xl bg-white/5 p-3 text-xs leading-relaxed text-white/65">{historyFeedback}</p>}
         </div>
         <button
           onClick={onClose}

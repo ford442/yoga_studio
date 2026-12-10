@@ -128,6 +128,7 @@ export default function PracticeScreen() {
         todayBreaths={history.stats.todayBreaths}
         currentStreak={history.stats.currentStreak}
         onOpenTrends={history.openTrends}
+        loaded={history.hasLoadedStats}
       />
 
       <TrendsSheet
@@ -232,6 +233,9 @@ export default function PracticeScreen() {
         updateRendererSettings={renderer.updateSettings}
         effectivePerformanceMode={renderer.effectivePerformanceMode}
         isPerformanceForced={renderer.isPerformanceForced}
+        exportLedgerJson={history.exportLedgerJson}
+        importLedgerJson={history.importLedgerJson}
+        historyError={history.lastWriteError}
       />
 
       <GpuErrorBanner state={renderer.diagnostics} />
