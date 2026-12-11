@@ -9,6 +9,7 @@ import ProgramSelector from '../../components/ProgramSelector';
 import RendererDiagnostics, { GpuErrorBanner } from '../../components/RendererDiagnostics';
 import EnvironmentBackground from '../../components/EnvironmentBackground';
 import InstructorVideoGuide from '../../components/InstructorVideoGuide';
+import { hasInstructorForPose } from '../../data/instructorVideos';
 import TrendsSheet from '../../components/TrendsSheet';
 import BreathCanvas from '../session/BreathCanvas';
 import StatsHeader from '../session/StatsHeader';
@@ -83,7 +84,7 @@ export default function PracticeScreen() {
         kenBurns={mix.kenBurns}
       />
 
-      {instructor.canUse && (
+      {instructor.canUse && hasInstructorForPose(practice.selectedMode.figurePose) && (
         <InstructorVideoGuide
           // The governor shedding video turns the mix 'off'; keep the guide mounted
           // (paused, poster only) so the person still sees the figure.
