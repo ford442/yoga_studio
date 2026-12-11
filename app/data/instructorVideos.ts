@@ -97,14 +97,30 @@ export const INSTRUCTOR_STYLES: Record<string, InstructorStyle> = {
 
 export const DEFAULT_INSTRUCTOR_STYLE = SERENE;
 
+/** Explicit "no instructor video for this pose" (static poster / scene only). */
+export const NO_INSTRUCTOR = 'none';
+
 /**
- * Map a shader figurePose to an instructor style. All poses currently share the
- * serene guide; advanced modes can point at bespoke styles here without any
- * change to the playback engine.
+ * Map a shader figurePose to an instructor style id, or `NO_INSTRUCTOR`.
+ * Standing poses (1, 2, 3, 5, 6) use the standing "serene" arm-raise guide.
+ * Seated poses (0, 4) have no matching footage yet, so they show no video
+ * rather than a standing figure; point them at a seated style here once
+ * footage exists.
  */
-const STYLE_BY_POSE: Partial<Record<number, string>> = {
-  // 0: 'lotus-master', 5: 'warrior', ...  (future style-specific instructors)
+export const STYLE_BY_POSE: Readonly<Record<number, string>> = {
+  0: NO_INSTRUCTOR,
+  1: 'serene',
+  2: 'serene',
+  3: 'serene',
+  4: NO_INSTRUCTOR,
+  5: 'serene',
+  6: 'serene',
 };
+
+/** True when a pose has instructor footage (unmapped poses fall back to the default style). */
+export function hasInstructorForPose(figurePose: number): boolean {
+  return STYLE_BY_POSE[figurePose] !== NO_INSTRUCTOR;
+}
 
 export function getInstructorStyleForPose(figurePose: number): InstructorStyle {
   const id = STYLE_BY_POSE[figurePose];
