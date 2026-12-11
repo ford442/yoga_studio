@@ -31,6 +31,12 @@ interface InstructorVideoGuideProps {
   voiceGuidanceEnabled: boolean;
   figurePose: number;
   isRunning: boolean;
+  /**
+   * Frame governor's verdict (`renderer.diagnostics?.instructorVideoEnabled`).
+   * False = both video layers are paused and the poster is shown instead, so
+   * the page stops decoding under GPU/CPU pressure. Missing = allowed.
+   */
+  governorAllowsVideo?: boolean;
   /** Current breath phase from useBreathTimer */
   currentPhase: BreathPhase;
   /**
@@ -96,6 +102,7 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   voiceGuidanceEnabled,
   figurePose,
   isRunning,
+  governorAllowsVideo = true,
   currentPhase,
   getPhaseSnapshot,
   intensity,
@@ -124,6 +131,8 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   const frontClipRef = useRef<InstructorPhaseClip>(front.clip);
   const snapshotRef = useRef(getPhaseSnapshot);
   const isRunningRef = useRef(isRunning);
+  const governorAllowsRef = useRef(governorAllowsVideo);
+  const stackRef = useRef<HTMLDivElement | null>(null);
   const mutedRef = useRef(effectiveMuted);
   const lastPhaseKeyRef = useRef(`${styleId}:${currentPhase}`);
   const fadeTimerRef = useRef<number | null>(null);
@@ -135,6 +144,10 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   useEffect(() => {
     isRunningRef.current = isRunning;
   }, [isRunning]);
+
+  useEffect(() => {
+    governorAllowsRef.current = governorAllowsVideo;
+  }, [governorAllowsVideo]);
 
   /** Samples the shared breath timeline at this exact instant. */
   const readSyncState = useCallback((): SyncState => {
@@ -177,7 +190,14 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
     });
   }, [enabled, styleId, currentPhase, style]);
 
-  const playing = enabled && !(layout === 'pip' && collapsed);
+  const playing = enabled && governorAllowsVideo && !(layout === 'pip' && collapsed);
+
+  // Governor shed the video: stop decoding on both layers (front and the
+  // fading-out back clip). The poster overlay below covers the frozen frame.
+  useEffect(() => {
+    if (governorAllowsVideo) return;
+    stackRef.current?.querySelectorAll('video').forEach((v) => v.pause());
+  }, [governorAllowsVideo, enabled, front.id, back?.id]);
 
   // Single rAF loop drives the front clip into lockstep with the countdown.
   useEffect(() => {
@@ -215,10 +235,17 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
             }
           }
         } else {
-          // Paused or free-form without an active phase: gentle ambient loop.
-          v.loop = true;
-          if (Math.abs(v.playbackRate - 1) > IDLE_RATE_EPS) v.playbackRate = 1;
-          if (v.paused) v.play().catch(() => {});
+          if (st.isRunning) {
+            // Running, but the phase is too short to sync (e.g. a 0 s hold): ambient loop.
+            v.loop = true;
+            if (Math.abs(v.playbackRate - 1) > IDLE_RATE_EPS) v.playbackRate = 1;
+            if (v.paused) v.play().catch(() => {});
+          } else {
+            // Session paused: hold the current frame. Looping here replayed e.g.
+            // the arms-rising inhale clip and snapped it back over and over.
+            v.loop = false;
+            if (!v.paused) v.pause();
+          }
         }
       }
       raf = requestAnimationFrame(tick);
@@ -252,7 +279,9 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
           );
         } catch { /* not ready */ }
       }
-      el.play().catch(() => {});
+      // A fresh clip while paused (or shed) stays on its first frame/poster.
+      if (isRunningRef.current && governorAllowsRef.current) el.play().catch(() => {});
+      else el.pause();
     }
   }, [readSyncState]);
 
@@ -313,11 +342,21 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   // Breath energy gently brightens the figure (kept subtle to avoid flicker).
   const stack = (
     <div
+      ref={stackRef}
       className="absolute inset-0"
       style={{ filter: `brightness(${(brightness ?? 0.9 + 0.18 * clamp(intensity, 0, 1)).toFixed(3)})` }}
     >
       {back && renderVideo(back, false)}
       {renderVideo(front, true)}
+      {!governorAllowsVideo && front.clip.poster && (
+        // eslint-disable-next-line @next/next/no-img-element -- static export; plain poster still
+        <img
+          src={resolveAssetUrl(front.clip.poster)}
+          alt=""
+          data-testid="instructor-poster"
+          className={videoClass}
+        />
+      )}
     </div>
   );
 

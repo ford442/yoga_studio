@@ -58,13 +58,14 @@ export default function PracticeScreen() {
   const chakraPhase = CHAKRA_LABELS.indexOf(currentPhase);
   // Settings "lighter visuals", OS prefers-reduced-motion or battery saver.
   const lighterVisuals = renderer.isPerformanceForced;
+  const governorAllowsVideo = renderer.diagnostics?.instructorVideoEnabled;
   const { mix, cssVars } = useVisualComposition({
     mode: practice.selectedMode,
     environmentId: environment.activeId,
     breathField: renderer.settings.breathField,
     lighterVisuals,
     instructor: instructor.settings,
-    governorAllowsVideo: renderer.diagnostics?.instructorVideoEnabled,
+    governorAllowsVideo,
     breathIntensity: isRunning ? intensity : undefined,
   });
 
@@ -84,7 +85,10 @@ export default function PracticeScreen() {
 
       {instructor.canUse && (
         <InstructorVideoGuide
-          enabled={mix.video.mode !== 'off'}
+          // The governor shedding video turns the mix 'off'; keep the guide mounted
+          // (paused, poster only) so the person still sees the figure.
+          enabled={mix.video.mode !== 'off' || (instructor.settings.enabled && governorAllowsVideo === false)}
+          governorAllowsVideo={governorAllowsVideo !== false}
           layout={mix.video.mode === 'off' ? instructor.settings.layout : mix.video.mode}
           pipSize={mix.video.pipSize}
           underlayOpacity={mix.video.underlayOpacity}
