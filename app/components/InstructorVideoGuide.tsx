@@ -52,6 +52,13 @@ interface InstructorVideoGuideProps {
   underlayOpacity?: number;
   /** CSS brightness() for the figure, from composeVisualMix; defaults to following `intensity`. */
   brightness?: number;
+  /**
+   * The GPU media compositor samples this underlay on the scene canvas (#110):
+   * the DOM copy stays mounted — it still decodes and syncs — but draws nothing.
+   */
+  gpuSampled?: boolean;
+  /** Hands the front / fading-out `<video>` elements to the compositor. */
+  registerVideo?: (slot: 'front' | 'back', element: HTMLVideoElement | null) => void;
 }
 
 // The clips are 16:9, so the PiP box is 16:9 too and the whole frame shows —
@@ -109,6 +116,8 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   onDragOffset,
   underlayOpacity = 0.22,
   brightness,
+  gpuSampled = false,
+  registerVideo,
 }) => {
   const style = getInstructorStyleForPose(figurePose);
   const styleId = style.id;
@@ -136,6 +145,11 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   const mutedRef = useRef(effectiveMuted);
   const lastPhaseKeyRef = useRef(`${styleId}:${currentPhase}`);
   const fadeTimerRef = useRef<number | null>(null);
+  const registerVideoRef = useRef(registerVideo);
+
+  useEffect(() => {
+    registerVideoRef.current = registerVideo;
+  }, [registerVideo]);
 
   useEffect(() => {
     snapshotRef.current = getPhaseSnapshot;
@@ -263,6 +277,7 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
 
   const setFrontEl = useCallback((el: HTMLVideoElement | null) => {
     frontElRef.current = el;
+    registerVideoRef.current?.('front', el);
     if (el) {
       el.muted = mutedRef.current;
       if (!mutedRef.current) el.volume = 0.55;
@@ -284,6 +299,10 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
       else el.pause();
     }
   }, [readSyncState]);
+
+  const setBackEl = useCallback((el: HTMLVideoElement | null) => {
+    registerVideoRef.current?.('back', el);
+  }, []);
 
   const handleError = useCallback(() => setLoadError(true), []);
 
@@ -325,7 +344,7 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   const renderVideo = (slot: Slot, isFront: boolean) => (
     <video
       key={slot.id}
-      ref={isFront ? setFrontEl : undefined}
+      ref={isFront ? setFrontEl : setBackEl}
       className={`${videoClass} ${isFront ? 'instructor-fade-in' : ''}`}
       playsInline
       muted
@@ -339,12 +358,14 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
     </video>
   );
 
+  // On the GPU the compositor applies brightness / saturation / blur itself.
+  const domDrawsUnderlay = !(layout === 'underlay' && gpuSampled);
   // Breath energy gently brightens the figure (kept subtle to avoid flicker).
   const stack = (
     <div
       ref={stackRef}
       className="absolute inset-0"
-      style={{ filter: `brightness(${(brightness ?? 0.9 + 0.18 * clamp(intensity, 0, 1)).toFixed(3)})` }}
+      style={domDrawsUnderlay ? { filter: `brightness(${(brightness ?? 0.9 + 0.18 * clamp(intensity, 0, 1)).toFixed(3)})` } : undefined}
     >
       {back && renderVideo(back, false)}
       {renderVideo(front, true)}
@@ -361,21 +382,32 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   );
 
   if (layout === 'underlay') {
+    // With `gpuSampled` the same tree stays mounted (no <video> remount, so the
+    // clips keep decoding in sync for the compositor) but draws nothing: the
+    // GPU applies the blur, saturation, brightness and the dark radial.
     return (
-      <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden" aria-hidden>
+      <div
+        className="pointer-events-none absolute inset-0 z-[1] overflow-hidden"
+        style={gpuSampled ? { opacity: 0 } : undefined}
+        aria-hidden
+        data-testid="instructor-underlay"
+        data-gpu-sampled={gpuSampled ? 'true' : 'false'}
+      >
         <div
-          className="absolute inset-0 scale-105 blur-md saturate-75 transition-opacity duration-1000"
-          style={{ opacity: underlayOpacity }}
+          className={gpuSampled ? 'absolute inset-0' : 'absolute inset-0 scale-105 blur-md saturate-75 transition-opacity duration-1000'}
+          style={{ opacity: gpuSampled ? 1 : underlayOpacity }}
         >
           {stack}
         </div>
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(ellipse at center, rgba(5,1,10,0.25) 0%, rgba(5,1,10,0.72) 100%)',
-          }}
-        />
+        {!gpuSampled && (
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse at center, rgba(5,1,10,0.25) 0%, rgba(5,1,10,0.72) 100%)',
+            }}
+          />
+        )}
       </div>
     );
   }

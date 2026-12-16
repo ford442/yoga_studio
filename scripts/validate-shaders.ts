@@ -12,10 +12,13 @@ import { TECHNIQUES } from '../app/data/techniques.ts';
 import {
   GROUP1_STRUCTS,
   layoutStruct,
+  MEDIA_BINDINGS,
+  MEDIA_STRUCTS,
   UNIFORM_FIELDS,
   UNIFORM_BUFFER_SIZE,
 } from '../app/lib/shaderContract.ts';
 import { FIELD_MODULES } from '../app/renderer/breathField/breathField.ts';
+import { MEDIA_ENTRY_POINTS, MEDIA_MODULE } from '../app/renderer/compositor/mediaPasses.ts';
 import { parseWgslModule } from '../app/lib/wgslModules.ts';
 import { buildOverlayWgsl, OVERLAY_FRAGMENT_ENTRY, OVERLAY_VERTEX_ENTRY } from '../app/renderer/overlayWgsl.ts';
 import {
@@ -235,6 +238,65 @@ function validateFieldModule(key: keyof typeof FIELD_MODULES): string[] {
   return errors;
 }
 
+/** Every `@group(g) @binding(b)` resource declaration in a composed source, keyed `g:b`. */
+function findResourceDeclarations(source: string): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  const re = /@group\((\d+)\)\s*@binding\((\d+)\)\s*([^\n]+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(source.replace(/\/\/[^\n]*/g, '')))) {
+    const key = `${match[1]}:${match[2]}`;
+    found.set(key, [...(found.get(key) ?? []), match[3].trim()]);
+  }
+  return found;
+}
+
+/**
+ * The media compositor module (`public/compositor/composite.wgsl`, #110):
+ * group 0 must stay the 72-byte `Uniforms`, `MediaParams` must match the
+ * derived contract, and every group-1/2 binding must be declared exactly as
+ * `MEDIA_BINDINGS` says (and nothing else may claim groups 1–2), plus the
+ * entry points the backend binds by name.
+ */
+function validateMediaModule(): string[] {
+  let tree: ShaderTree;
+  try {
+    tree = readShaderTree(`public/${MEDIA_MODULE}`);
+  } catch (error) {
+    return [error instanceof Error ? error.message : String(error)];
+  }
+  const source = tree.source;
+  const errors = validateComposedSource(source);
+  for (const [name, fields] of Object.entries(MEDIA_STRUCTS)) {
+    const parsed = parseStruct(source, name);
+    if (parsed === null) {
+      errors.push(`missing \`struct ${name}\` (media contract, app/lib/shaderContract.ts)`);
+      continue;
+    }
+    errors.push(...compareStruct(name, parsed, fields));
+  }
+  const declared = findResourceDeclarations(source);
+  const expectedKeys = new Set<string>(['0:0']);
+  for (const binding of MEDIA_BINDINGS) {
+    const key = `${binding.group}:${binding.binding}`;
+    expectedKeys.add(key);
+    const actual = declared.get(key) ?? [];
+    if (actual.length === 0) {
+      errors.push(`missing @group(${binding.group}) @binding(${binding.binding}) ${binding.declaration}`);
+    } else if (actual.length > 1 || actual[0] !== binding.declaration) {
+      errors.push(`@group(${binding.group}) @binding(${binding.binding}) is '${actual.join("' and '")}', contract expects '${binding.declaration}'`);
+    }
+  }
+  for (const key of declared.keys()) {
+    if (!expectedKeys.has(key)) errors.push(`binding ${key.replace(':', '/')} is not in MEDIA_BINDINGS`);
+  }
+  const entries = findEntryPointNames(source);
+  if (!entries.vertex.includes(MEDIA_ENTRY_POINTS.vertex)) errors.push(`missing @vertex '${MEDIA_ENTRY_POINTS.vertex}'`);
+  for (const name of Object.values(MEDIA_ENTRY_POINTS.fragment)) {
+    if (!entries.fragment.includes(name)) errors.push(`missing @fragment '${name}'`);
+  }
+  return errors;
+}
+
 /** Uniform-struct, grammar, and fullscreen-triangle checks on one composed WGSL source. */
 function validateComposedSource(source: string): string[] {
   const errors = validateUniformsAndGrammar(source);
@@ -306,6 +368,7 @@ function main() {
     ...(Object.keys(FIELD_MODULES) as Array<keyof typeof FIELD_MODULES>).map(
       (key): [string, string[]] => [`public/${FIELD_MODULES[key]}`, validateFieldModule(key)],
     ),
+    [`public/${MEDIA_MODULE}`, validateMediaModule()],
   ];
   for (const [label, errors] of results) {
     if (errors.length === 0) {
@@ -323,6 +386,10 @@ function main() {
   for (const [name, fields] of Object.entries(GROUP1_STRUCTS)) {
     const layout = layoutStruct(fields);
     console.log(`Group-1 ${name}: ${layout.size} bytes (align ${layout.align})`);
+  }
+  for (const [name, fields] of Object.entries(MEDIA_STRUCTS)) {
+    const layout = layoutStruct(fields);
+    console.log(`Media ${name}: ${layout.size} bytes (align ${layout.align})`);
   }
   if (failed) {
     console.error('\nShader contract validation failed.');

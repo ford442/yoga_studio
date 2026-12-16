@@ -35,6 +35,7 @@ const parseSettings = (raw: unknown): RendererSettings => {
           ...(parsed.particleLevel !== undefined ? { particleLevel: parsed.particleLevel } : {}),
           ...(parsed.bloomLevels !== undefined ? { bloomLevels: parsed.bloomLevels } : {}),
           ...(parsed.hdrEnabled !== undefined ? { hdrEnabled: parsed.hdrEnabled } : {}),
+          ...(parsed.videoSampleEnabled !== undefined ? { videoSampleEnabled: parsed.videoSampleEnabled } : {}),
         }
       : undefined;
   return {

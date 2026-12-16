@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { describeLayers, type VisualMix } from '../lib/visualComposition';
+import type { MediaOwnership } from '../types/media';
 import { PARTICLE_COUNTS } from '../renderer/frameGovernor';
 import {
   GPU_FAILURE_STAGE_LABEL,
@@ -12,6 +13,8 @@ interface RendererDiagnosticsProps {
   state: RendererDiagnosticsState | null;
   /** Page composition; when given, a per-layer row is shown. */
   mix?: VisualMix;
+  /** Which backdrop layers the GPU media compositor draws (#110). */
+  mediaOwnership?: MediaOwnership;
 }
 
 /** Always-on GPU failure banner (not gated on the diagnostics toggle). */
@@ -52,7 +55,7 @@ export function GpuErrorBanner({ state }: RendererDiagnosticsProps) {
 const qualityLabel = (preset: number): string =>
   preset >= 0.5 ? 'high' : 'mobile';
 
-export default function RendererDiagnostics({ state, mix }: RendererDiagnosticsProps) {
+export default function RendererDiagnostics({ state, mix, mediaOwnership }: RendererDiagnosticsProps) {
   if (!state) return null;
 
   const modeText =
@@ -123,7 +126,8 @@ export default function RendererDiagnostics({ state, mix }: RendererDiagnosticsP
               overlayEnabled: state.overlayEnabled,
               bloomLevels: state.breathField.status === 'on' ? state.breathField.bloomLevels : 0,
               gpuPassBreakdown: state.gpuPassBreakdown,
-            })
+              videoSampleEnabled: state.videoSampleEnabled,
+            }, mediaOwnership)
               .filter((layer) => layer.enabled)
               .map((layer) =>
                 `${layer.id}${layer.kind === 'gpu' ? '' : ` ${layer.opacity.toFixed(2)}`}${layer.gpuMs !== null ? ` ${layer.gpuMs.toFixed(1)}ms` : ''}`,
@@ -131,11 +135,29 @@ export default function RendererDiagnostics({ state, mix }: RendererDiagnosticsP
               .join(' · ')}
           </div>
         )}
+        {state.media && state.media.status !== 'off' && (
+          <div
+            className="max-w-[320px] leading-tight"
+            data-testid="media-diagnostics"
+            data-media-status={state.media.status}
+            data-media-grade-backend={state.media.grade?.backend ?? ''}
+          >
+            Media: {state.media.status}
+            {state.media.plateId ? ` · plate ${state.media.plateId}` : ''}
+            {state.media.grade
+              ? ` · grade ${state.media.grade.backend} (lift ${state.media.grade.lift.toFixed(3)}, ceiling ${state.media.grade.ceiling.toFixed(2)})`
+              : ''}
+            {` · video ${state.media.video}`}
+            {state.media.externalTexture ? '' : ' · no external textures'}
+            {state.media.reason ? ` · ${state.media.reason}` : ''}
+          </div>
+        )}
         <div>
           Step-downs: {state.governorStepDowns}
           {state.governorBound ? ` · ${state.governorBound}-bound` : ''}
           {state.choresPaused ? ' · chores paused' : ''}
           {state.instructorVideoEnabled ? '' : ' · video off'}
+          {state.media?.video === 'shed' ? ' · underlay shed' : ''}
         </div>
         {adapter && <div className="max-w-[320px] leading-tight">Adapter: {adapter}</div>}
         {state.canvasConfig && (

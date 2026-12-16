@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ENVIRONMENT_BY_ID } from '../data/environments';
 import { useEnvironmentLevels } from '../hooks/useEnvironmentLevels';
+import { chakraTint, themeTint, tintCss } from '../lib/mediaComposition';
 import { resolveAssetUrl } from '../lib/resolveAssetUrl';
 import type { EnvironmentId } from '../types/environment';
 
@@ -14,7 +15,8 @@ interface EnvironmentBackgroundProps {
   gpuComputeEnabled?: boolean;
   /**
    * Final opacity of the active plate from `composeVisualMix`; 0 removes the
-   * layer entirely (lighter visuals). Defaults to the plate's own ceiling.
+   * layer entirely (lighter visuals, or the GPU media compositor draws the
+   * plate on the scene canvas instead). Defaults to the plate's own ceiling.
    */
   plateOpacity?: number;
   /** Colour grade pulling the plate toward the theme's temperature. */
@@ -31,20 +33,6 @@ const CROP_MEDIA: Array<[crop: string, media: string | undefined]> = [
 
 const cropSrc = (imageSrc: string, crop: string, ext: string) =>
   resolveAssetUrl(imageSrc.replace(/-16x9\.jpg$/, `-${crop}.${ext}`));
-
-const THEME_TINTS: Record<number, string> = {
-  0: 'rgba(120, 90, 220, 0.22)',
-  1: 'rgba(220, 160, 60, 0.20)',
-  2: 'rgba(40, 140, 200, 0.22)',
-  3: 'rgba(72, 202, 228, 0.20)',
-};
-
-const CHAKRA_TINTS: Record<number, string> = {
-  0: 'rgba(34, 211, 238, 0.18)',
-  1: 'rgba(168, 85, 247, 0.18)',
-  2: 'rgba(251, 146, 60, 0.18)',
-  3: 'rgba(139, 92, 246, 0.18)',
-};
 
 interface LayerState {
   id: EnvironmentId;
@@ -102,9 +90,11 @@ const EnvironmentBackground: React.FC<EnvironmentBackgroundProps> = ({
   const env = ENVIRONMENT_BY_ID[environmentId];
   // Measured through gpu-chores (thumb + BT.709 histogram); falls back to the
   // plate's baked `averageLuminance` until — or unless — that lands.
-  const levels = useEnvironmentLevels(env?.imageSrc, env?.averageLuminance, gpuComputeEnabled);
-  const themeTint = THEME_TINTS[theme] ?? THEME_TINTS[0];
-  const chakraTint = CHAKRA_TINTS[chakraPhase] ?? CHAKRA_TINTS[0];
+  // Not while hidden: the GPU compositor measures the plates it draws itself.
+  const levels = useEnvironmentLevels(plateOpacity === 0 ? undefined : env?.imageSrc, env?.averageLuminance, gpuComputeEnabled);
+  // Same tables the GPU compositor's washes use (app/lib/mediaComposition.ts).
+  const themeWash = tintCss(themeTint(theme));
+  const chakraWash = tintCss(chakraTint(chakraPhase));
 
   const hasContent = layers.some((layer) => layer.id !== 'none');
   if (!hasContent || plateOpacity === 0) return null;
@@ -119,11 +109,11 @@ const EnvironmentBackground: React.FC<EnvironmentBackgroundProps> = ({
 
         const tintStyle: React.CSSProperties = {};
         if (layerEnv.tintByTheme && layerEnv.tintByChakra) {
-          tintStyle.background = `linear-gradient(160deg, ${themeTint}, transparent 55%, ${chakraTint})`;
+          tintStyle.background = `linear-gradient(160deg, ${themeWash}, transparent 55%, ${chakraWash})`;
         } else if (layerEnv.tintByTheme) {
-          tintStyle.background = `radial-gradient(ellipse at 50% 30%, ${themeTint}, transparent 70%)`;
+          tintStyle.background = `radial-gradient(ellipse at 50% 30%, ${themeWash}, transparent 70%)`;
         } else if (layerEnv.tintByChakra) {
-          tintStyle.background = `radial-gradient(ellipse at 50% 60%, ${chakraTint}, transparent 65%)`;
+          tintStyle.background = `radial-gradient(ellipse at 50% 60%, ${chakraWash}, transparent 65%)`;
         }
 
         return (

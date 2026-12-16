@@ -53,6 +53,35 @@ describe('InstructorVideoGuide', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('keeps the same <video> mounted and decoding when the GPU compositor takes the underlay over', () => {
+    const registerVideo = vi.fn();
+    const { container, rerender } = render(
+      <InstructorVideoGuide {...props} layout="underlay" underlayOpacity={0.2} registerVideo={registerVideo} />,
+    );
+    const video = container.querySelector('video');
+    expect(registerVideo).toHaveBeenCalledWith('front', video);
+    const underlay = screen.getByTestId('instructor-underlay');
+    expect(underlay.dataset.gpuSampled).toBe('false');
+
+    rerender(<InstructorVideoGuide {...props} layout="underlay" underlayOpacity={0.2} gpuSampled registerVideo={registerVideo} />);
+    // Same element: no remount, so decode and phase sync carry on for the GPU to sample.
+    expect(container.querySelector('video')).toBe(video);
+    expect(underlay.dataset.gpuSampled).toBe('true');
+    expect(underlay.style.opacity).toBe('0');
+    // The GPU applies blur / saturation / brightness and the dark radial itself.
+    expect(container.querySelector('.blur-md')).toBeNull();
+    expect(container.querySelector('[style*="radial-gradient"]')).toBeNull();
+    expect(container.querySelector<HTMLElement>('video')!.parentElement!.style.filter).toBe('');
+    expect(underlay.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('unregisters the clip when it unmounts', () => {
+    const registerVideo = vi.fn();
+    const { unmount } = render(<InstructorVideoGuide {...props} layout="underlay" registerVideo={registerVideo} />);
+    unmount();
+    expect(registerVideo).toHaveBeenLastCalledWith('front', null);
+  });
+
   describe('playback control', () => {
     let pauseSpy: ReturnType<typeof vi.spyOn>;
     let rafCallbacks: FrameRequestCallback[];

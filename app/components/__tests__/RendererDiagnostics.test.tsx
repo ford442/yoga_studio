@@ -115,3 +115,44 @@ describe('RendererDiagnostics', () => {
     expect(row.textContent).toContain('no chores run yet');
   });
 });
+
+describe('RendererDiagnostics media row', () => {
+  it('shows the compositor state, the plate grade tier and the underlay', () => {
+    render(
+      <RendererDiagnostics
+        state={base({
+          media: {
+            status: 'ready',
+            externalTexture: true,
+            plateId: 'linen-veil',
+            grade: { backend: 'wasm', reason: 'GPU compute disabled (kill switch)', lift: 0.1, ceiling: 1 },
+            video: 'shed',
+          },
+        })}
+      />,
+    );
+    const row = screen.getByTestId('media-diagnostics');
+    expect(row.dataset.mediaStatus).toBe('ready');
+    expect(row.dataset.mediaGradeBackend).toBe('wasm');
+    expect(row.textContent).toContain('plate linen-veil');
+    expect(row.textContent).toContain('grade wasm (lift 0.100, ceiling 1.00)');
+    expect(row.textContent).toContain('video shed');
+    expect(screen.getByText(/underlay shed/)).toBeTruthy();
+  });
+
+  it('says why the GPU path is off', () => {
+    render(
+      <RendererDiagnostics
+        state={base({ media: { status: 'unavailable', reason: 'composite.wgsl 3:1 bad', externalTexture: false, plateId: null, video: 'off' } })}
+      />,
+    );
+    const row = screen.getByTestId('media-diagnostics');
+    expect(row.textContent).toContain('no external textures');
+    expect(row.textContent).toContain('composite.wgsl 3:1 bad');
+  });
+
+  it('hides the row while the compositor is off', () => {
+    render(<RendererDiagnostics state={base({ media: { status: 'off', externalTexture: true, plateId: null, video: 'off' } })} />);
+    expect(screen.queryByTestId('media-diagnostics')).toBeNull();
+  });
+});

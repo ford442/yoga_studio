@@ -181,4 +181,24 @@ describe('describeLayers', () => {
     expect(noVideo.find((l) => l.id === 'instructor')?.enabled).toBe(false);
     expect(noVideo.find((l) => l.id === 'post')?.enabled).toBe(true);
   });
+
+  it('shows the plate and underlay as GPU layers once the media compositor draws them', () => {
+    const mix = composeVisualMix({ ...base, instructor: { enabled: true, layout: 'underlay', pipSize: 'md' } });
+    expect(mix.video.mode).toBe('underlay');
+    const breakdown = { scene: 1.5, overlay: 0.25, backdrop: 0.4, video: 0.3, composite: 0.2 };
+    const layers = describeLayers(mix, { ...governor, gpuPassBreakdown: breakdown }, { plate: 'gpu', video: 'gpu' });
+    const byId = Object.fromEntries(layers.map((l) => [l.id, l]));
+    expect(byId.plate).toMatchObject({ kind: 'gpu', zIndexVar: '--layer-scene', gpuMs: 0.4 });
+    expect(byId.instructor).toMatchObject({ kind: 'gpu', zIndexVar: '--layer-scene', gpuMs: 0.3, enabled: true });
+    // Composite blends the scene target over the backdrop with the same screen maths.
+    expect(byId.scene).toMatchObject({ blendMode: 'screen', gpuMs: 1.7 });
+
+    const shed = describeLayers(mix, { ...governor, videoSampleEnabled: false }, { plate: 'gpu', video: 'gpu' });
+    expect(shed.find((l) => l.id === 'instructor')?.enabled).toBe(false);
+    expect(shed.find((l) => l.id === 'plate')?.enabled).toBe(true);
+
+    const dom = describeLayers(mix, governor);
+    expect(dom.find((l) => l.id === 'plate')).toMatchObject({ kind: 'css', zIndexVar: '--layer-plate' });
+    expect(dom.find((l) => l.id === 'instructor')).toMatchObject({ kind: 'video', zIndexVar: '--layer-video' });
+  });
 });

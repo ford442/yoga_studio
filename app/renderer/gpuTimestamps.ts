@@ -17,11 +17,12 @@
 
 /**
  * Begin/end pairs: pair 0 is always the scene pass, later pairs are handed out
- * per labelled pass (overlay, field sim, particles, each bloom mip, tonemap).
- * 16 pairs covers the deepest frame (scene + sim + particles + 2×5 bloom +
- * tonemap + overlay = 15) with one to spare.
+ * per labelled pass (overlay, field sim, particles, each bloom mip, tonemap,
+ * and the media compositor's backdrop / video-down / video / composite).
+ * 20 pairs covers the deepest frame (scene + sim + particles + 2×5 bloom +
+ * tonemap + overlay + 4 media = 19) with one to spare.
  */
-export const TIMESTAMP_QUERY_SLOTS = 32;
+export const TIMESTAMP_QUERY_SLOTS = 40;
 const MAX_PASS_PAIRS = TIMESTAMP_QUERY_SLOTS / 2;
 export const SCENE_PASS_LABEL = 'scene';
 

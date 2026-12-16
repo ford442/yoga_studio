@@ -20,6 +20,7 @@ import PracticeShell from './PracticeShell';
 import { usePractice } from './PracticeProvider';
 import { useSession } from '../session/SessionProvider';
 import { useVisualComposition } from '../../hooks/useVisualComposition';
+import { useMediaCompositor } from '../../hooks/useMediaCompositor';
 
 const CHAKRA_LABELS = ['inhale', 'hold1', 'exhale', 'hold2'];
 const BURST_COLORS: Record<string, string> = {
@@ -69,9 +70,19 @@ export default function PracticeScreen() {
     governorAllowsVideo,
     breathIntensity: isRunning ? intensity : undefined,
   });
+  // GPU media compositor (#110): on WebGPU the plate and the instructor
+  // underlay are drawn on the scene canvas; elsewhere the DOM layers below.
+  const media = useMediaCompositor({
+    environmentId: environment.activeId,
+    mix,
+    theme: practice.selectedMode.theme,
+    chakraPhase,
+    gpuComputeEnabled: renderer.settings.gpuComputeEnabled,
+  });
+  const layerVars = { ...cssVars, '--scene-blend': media.sceneBlend } as React.CSSProperties;
 
   return (
-    <main className="min-h-dvh bg-[#05010a] text-white relative overflow-hidden" style={cssVars}>
+    <main className="min-h-dvh bg-[#05010a] text-white relative overflow-hidden" style={layerVars}>
       <OfflineIndicator />
 
       <EnvironmentBackground
@@ -79,7 +90,7 @@ export default function PracticeScreen() {
         theme={practice.selectedMode.theme}
         chakraPhase={chakraPhase}
         gpuComputeEnabled={renderer.settings.gpuComputeEnabled}
-        plateOpacity={mix.plateOpacity}
+        plateOpacity={media.ownership.plate === 'gpu' ? 0 : mix.plateOpacity}
         grade={mix.plateGrade}
         kenBurns={mix.kenBurns}
       />
@@ -94,6 +105,8 @@ export default function PracticeScreen() {
           pipSize={mix.video.pipSize}
           underlayOpacity={mix.video.underlayOpacity}
           brightness={mix.video.brightness}
+          gpuSampled={mix.video.mode === 'underlay' && media.ownership.video === 'gpu'}
+          registerVideo={media.registerVideo}
           pipCorner={instructor.settings.pipCorner}
           pipDragOffset={instructor.settings.pipDragOffset}
           audioEnabled={instructor.settings.audioEnabled}
@@ -120,6 +133,7 @@ export default function PracticeScreen() {
         persistedGovernorTier={renderer.settings.governorTier}
         onGovernorTierChange={(governorTier) => renderer.updateSettings({ governorTier })}
         onDiagnostics={renderer.updateDiagnostics}
+        media={media}
       />
 
       <div className="layer-wash pointer-events-none fixed inset-0" />
@@ -244,7 +258,7 @@ export default function PracticeScreen() {
       />
 
       <GpuErrorBanner state={renderer.diagnostics} />
-      {renderer.settings.showDiagnostics && <RendererDiagnostics state={renderer.diagnostics} mix={mix} />}
+      {renderer.settings.showDiagnostics && <RendererDiagnostics state={renderer.diagnostics} mix={mix} mediaOwnership={media.ownership} />}
 
       <InstallPrompt />
     </main>

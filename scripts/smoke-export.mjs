@@ -34,6 +34,7 @@ const requiredFiles = [
   'yoga-regular/hud.wgsl',
   'yoga-regular/text.wgsl',
   'yoga-regular/render.wgsl',
+  'compositor/composite.wgsl',
 ];
 
 const requiredDirs = ['backgrounds', 'instructor'];

@@ -1,4 +1,5 @@
 import type { UniformValues } from '../lib/shaderContract';
+import type { MediaRequest } from '../types/media';
 import type { PerformanceMode, RendererBackendDiagnostics, RendererMode } from '../types/renderer';
 import type { FrameGovernor } from './frameGovernor';
 
@@ -24,6 +25,13 @@ export interface RendererBackendContext {
   governor: FrameGovernor;
   /** When false, skip GPU work (e.g. completion overlay covering the canvas). */
   shouldRender: () => boolean;
+  /**
+   * GPU media compositor (#110, WebGPU only): the plate / instructor underlay
+   * React wants drawn behind the scene this frame; null or absent = none.
+   */
+  getMediaRequest?: () => MediaRequest | null;
+  /** The instructor `<video>` to sample (React still owns decode and sync). */
+  getMediaVideo?: () => HTMLVideoElement | null;
   /** Fired when the governor tier changes so React can persist / report diagnostics. */
   onGovernorChange?: () => void;
   /** Publishes backend-specific adapter, compiler, and recovery details. */

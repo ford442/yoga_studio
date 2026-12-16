@@ -101,6 +101,7 @@ app/
 │   ├── passes/                   # FramePass interface + scene/overlay passes (ordered list per frame)
 │   ├── breathField/              # WebGPU-only particle sim, HDR target, bloom, tone map (opt-in setting)
 │   ├── gpuReadback.ts            # `?gpu_readback` debug hook: pixel-exact frame capture (scripts/capture-readback.mjs)
+│   ├── compositor/               # GPU media compositor (WebGPU): plate + instructor underlay + scene on one canvas
 │   └── gpuChores/                # Shared GPU/WASM/Canvas2D/JS UI/media helpers (see "gpu-chores" below)
 └── hooks/                        # ~20 hooks; notable ones:
     ├── useBreathTimer.ts         # Core breathing logic, schedule, session auto-end
@@ -112,6 +113,7 @@ app/
     ├── usePracticeSession.ts     # Technique selection, favorites, start/pause/program handlers
     ├── useSessionCompletion.ts   # Completion detection, completion-overlay state, next-step logic
     ├── useVisualComposition.ts   # Feeds composeVisualMix (app/lib/visualComposition.ts): layer opacities/blend/video mode
+    ├── useMediaCompositor.ts     # Which backdrop layers the GPU media compositor owns + its per-frame request
     └── useIntroTourFlow.ts       # First-run guided tour show/skip/complete state
 ```
 
@@ -129,6 +131,7 @@ public/                           # Runtime assets only (copied to out/)
 ├── sacred-ultra.wgsl             # Active cinematic ultra entry/include manifest
 ├── sacred-ultra/                 # Sacred Ultra source modules (<700 lines each)
 ├── yoga-regular.wgsl             # Active simplified clinical-calm shader
+├── compositor/composite.wgsl     # WebGPU media compositor passes (not a technique shader)
 ├── manifest.webmanifest          # PWA manifest
 ├── backgrounds/                  # Runtime background images
 └── instructor/                   # Runtime instructor clips
@@ -224,6 +227,8 @@ Each composed shader source defines one `struct Uniforms`. Standalone shaders ke
 ### Layer composition
 
 The practice screen stacks plate → instructor underlay → scene canvas → wash → particle bursts → UI. Every active shader writes `alpha = 1`, so the canvas is screen-blended (`.layer-scene`, `--scene-blend`) whenever a plate or underlay is visible. Opacities, blend, colour grade and video mode come from `composeVisualMix()` in `app/lib/visualComposition.ts`; don't hardcode z-indices or opacities for these layers in components — use the `--layer-*` vars in `globals.css`. Each photo plate in `app/data/environments.ts` must carry a measured `warmth` (`validate:content` checks it). See `docs/visual-composition.md`.
+
+On WebGPU the **GPU media compositor** (`app/renderer/compositor/`, `public/compositor/composite.wgsl`) takes the plate and the instructor underlay onto the one WebGPU canvas: the scene renders into an offscreen target, then `backdrop` → `video` → `composite` passes draw plate, underlay and scene (screen blend) onto the canvas. Which layer draws what is decided by `resolveMediaOwnership()` in `app/lib/mediaComposition.ts` (all-or-nothing: the GPU takes the backdrop only when it can draw every part, e.g. the underlay needs `importExternalTexture`); the CSS/DOM copy hides only after the backend reports the GPU copy on screen. React still owns the `<video>`; the GPU only samples it. Plates are graded once at ingest with a histogram-derived LUT (`app/lib/plateGrade.ts`, gpu-chores `lut_u8_map`). Its bind groups (group 1 `MediaParams` + sampler, group 2 per-pass textures) are in `shaderContract.ts` and checked by `validate:shaders`; group 0 is unchanged. Any compositor failure falls back to the CSS/DOM layers, never the session.
 
 ### Texture Resizing
 
@@ -587,6 +592,11 @@ Because `next.config.ts` sets `output: 'export'`, the `out/` folder is a complet
 | `app/renderer/gpuTimestamps.ts` | Optional `timestamp-query` GPU timer, per labelled pass, feeding the governor | **Active** |
 | `app/lib/shaderContract.ts` | Single source of truth for the 72-byte uniform layout | **Active** |
 | `app/lib/visualComposition.ts` | Pure layer mixer: plate/underlay opacity, colour grade, scene blend, wash, focus scrim, video mode | **Active** |
+| `app/lib/mediaComposition.ts` | GPU media compositor ownership + request (pure): which backdrop layers the GPU draws | **Active** |
+| `app/lib/plateGrade.ts` | Histogram → plate tone curve → 256-entry LUT for `lut_u8_map` | **Active** |
+| `app/renderer/compositor/` | GPU media compositor: pipelines, plate ingest (fetch → grade → mipmapped texture), layout maths | **Active** |
+| `app/hooks/useMediaCompositor.ts` | React glue: backend report → layer ownership, instructor `<video>` registration | **Active** |
+| `public/compositor/composite.wgsl` | Media compositor passes: backdrop / video-down / video / composite | **Active** |
 | `docs/visual-composition.md` | Layer stack, blend strategy, lighter-visuals/mobile rules, performance protocol | **Active** |
 | `app/components/InstallPrompt.tsx` | PWA install prompt | **Active** |
 | `app/components/ExportStats.tsx` | Stats PNG export | **Active** |

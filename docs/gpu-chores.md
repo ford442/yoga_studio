@@ -108,22 +108,30 @@ ln -sf native/gpu-chores-wasm/build/host/compile_commands.json compile_commands.
   are applied to the sRGB-encoded 8-bit channels, matching the Chromashift
   goldens. Both tiers derive `meanLuma` from the bins so they agree exactly.
 - `downsample_2d` — area-average box filter to a small bitmap (thumbs only).
-- `lut_u8_map` — 256-entry map over R/G/B; alpha passes through. **No production
-  caller yet.** It exists on all four tiers so the GPU media compositor can grade
-  thumbs without a scalar JS loop on the breath rAF when WebGPU compute is off;
-  until the compositor lands it is covered by unit tests and the host C++ goldens
-  only. Do not delete it — see the compositor issue referenced from `runner.ts`.
+- `lut_u8_map` — 256-entry map over R/G/B; alpha passes through. The GPU media
+  compositor grades each environment plate with it once, at ingest
+  (`app/renderer/compositor/plateIngest.ts`): the curve comes from the plate's
+  histogram (`derivePlateGrade` in `app/lib/plateGrade.ts` — lift the shadows of
+  bright plates, hold highlights under the neon on near-black ones). A full
+  plate clears the break-even, so it runs on WebGPU; with `?no_gpu_compute` it
+  runs on WASM (JS where that can't load), so the plate is graded either way.
 
 Compute shaders dispatch at `(8, 8)`.
 
 ## Where it is used
 
-`useEnvironmentLevels` measures the active background plate: the full plate is
-downsampled to a 128×72 thumb (GPU, past break-even), and that thumb's histogram
-runs below break-even — so on the WASM tier where it loads, and on JS where it
-does not. The result sets the vignette strength in
-`EnvironmentBackground`, replacing the plate's baked `averageLuminance` — which
-remains the fallback whenever the measurement is unavailable.
+`measurePlateLevels` (`levels.ts`) measures a background plate: the full plate
+is downsampled to a 128×72 thumb (GPU, past break-even), and that thumb's
+histogram runs below break-even — so on the WASM tier where it loads, and on JS
+where it does not. The result sets the vignette strength, replacing the plate's
+baked `averageLuminance` — which remains the fallback whenever the measurement
+is unavailable. Two callers share it, so a plate is measured the same way on
+either path:
+
+- `useEnvironmentLevels` → `EnvironmentBackground`, for the CSS plate.
+- The GPU media compositor's plate ingest (WebGPU), which also derives the
+  plate's `lut_u8_map` grade from the same histogram. While the GPU draws the
+  plate the CSS layer is hidden and does not measure it a second time.
 
 ## Diagnostics and the kill switch
 

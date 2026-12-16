@@ -13,6 +13,7 @@ public/                          # Copied to out/ during static export — runti
 ├── sacred-ultra/                # Cohesive Sacred Ultra WGSL modules
 ├── yoga-regular.wgsl            # Active shader
 ├── breath-field/                # WebGPU-only breath field: sim / particles / post modules
+├── compositor/                  # WebGPU-only media compositor: plate + instructor + scene (composite.wgsl)
 ├── manifest.webmanifest         # PWA manifest
 ├── backgrounds/                 # Runtime background images
 └── instructor/                  # Runtime instructor clips
@@ -93,15 +94,66 @@ never "sheds" knobs that do nothing there.
   pipelines per format. It is a follow-up behind `matchMedia('(dynamic-range: high)')`.
 - OffscreenCanvas + Worker render path (issue stretch goal).
 
+## Media compositor module (`public/compositor/`, WebGPU only)
+
+Not a technique shader and not FX: `compositor/composite.wgsl` holds no
+mandala or scene maths, only the passes that put the environment plate, the
+instructor underlay and the technique's scene into one image on the WebGPU
+canvas (issue #110; `app/renderer/compositor/mediaCompositor.ts`). It is
+fetched lazily the first time the page asks for a plate or underlay on the
+WebGPU backend; a build or frame failure disables only the compositor and the
+page falls back to the CSS plate / DOM underlay.
+
+Bind groups (contract: `MEDIA_PARAMS_FIELDS`, `MEDIA_BINDINGS`,
+`MEDIA_STRUCTS` in `app/lib/shaderContract.ts`; `validate:shaders` checks the
+module's `struct MediaParams` offsets, every declared binding and the entry
+points, and `shaderContractMedia.test.ts` fails if group 0 drifts):
+
+| Group | Binding | Resource | Pass |
+|-------|---------|----------|------|
+| 0 | 0 | `Uniforms` (72 B, unchanged, shared with every scene pass) | all |
+| 1 | 0 | `MediaParams` (176 B): uv transforms, tints, grade, opacities, blur | all |
+| 1 | 1 | filtering sampler (linear, mipmapped, clamp) | all |
+| 2 | 0 / 1 | `plateTex` / `prevPlateTex` (`rgba8unorm`, graded, mipmapped) | `backdrop` |
+| 2 | 2 | `videoTex: texture_external` (`importExternalTexture`) | `video-down` |
+| 2 | 3 | `videoSmallTex` (1/8 res `rgba8unorm`) | `video` |
+| 2 | 4 | `sceneTex` (offscreen scene target, `textureLoad`) | `composite` |
+
+Group 2 is per pass (one texture layout each), with distinct binding numbers so
+one validator checks them all.
+
+| Entry point | Pass (timestamp label) | Target | Role |
+|-------------|------------------------|--------|------|
+| `media_vs` | all | — | 3-vertex fullscreen triangle |
+| `backdrop_fs` | `backdrop` | canvas, clear `#05010a` | Plate cross-fade, Ken Burns uv, theme/chakra tints, theme grade in the plate's blend, vignette scrim, top/bottom shade |
+| `video_down_fs` | `video` | 1/8 res | Instructor frame: 4×4 box, saturation, brightness |
+| `video_fs` | `video` | canvas, premultiplied over | 3×3 binomial blur + the dark radial |
+| `composite_fs` | `composite` | canvas, screen blend | The scene target over the backdrop |
+
+Frame with the compositor active: scene passes (`[field-sim] → scene →
+[particles → bloom → tonemap] → overlay`) into an offscreen target in the
+canvas format → `backdrop` → `video` (down + blur) → `composite`. Inactive
+(nothing behind the scene) it is exactly `scene → overlay` onto the canvas.
+
+Pass budgets (fill cost at canvas resolution W×H): `backdrop` ≈ 2 plate taps +
+a few ALU per pixel; `video-down` 16 external taps per 1/64 pixel; `video` 9
+taps of a 1/64-size texture per pixel; `composite` 1 `textureLoad` per pixel —
+together less than one extra scene-sized pass, plus one offscreen W×H target.
+The plate grade (`lut_u8_map`, gpu-chores) runs once per environment change,
+never per frame.
+
 ## Layer order and performance caps
 
 Practice-screen order, bottom to top: plate → instructor underlay → scene
 pass → geometry overlay pass → optional post (bloom + tone map, breath field
-HDR only) → CSS wash → particle bursts → UI. The governor sheds field tiers
-(particles, bloom, HDR) before resolution, can turn off the overlay pass, and
-stops instructor video decode on CPU pressure; each is independent. Per-layer
-GPU ms is shown in the diagnostics *Layers* row. Details, budgets and the
-breath-driven mix: `docs/visual-composition.md`.
+HDR only) → CSS wash → particle bursts → UI. On WebGPU, with a plate or
+underlay on, the first four are one image from the media compositor (above),
+drawn in that same order on the canvas. The governor sheds field tiers
+(particles, bloom, HDR) before resolution, then the compositor's video sample
+pass, can turn off the overlay pass, and stops instructor video decode on CPU
+pressure; each is independent. Per-layer GPU ms is shown in the diagnostics
+*Layers* row. Details, budgets and the breath-driven mix:
+`docs/visual-composition.md`.
 
 ## Legacy reference shaders (`archive/shaders/legacy/`)
 

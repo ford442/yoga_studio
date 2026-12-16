@@ -10,6 +10,7 @@
 import type { InstructorLayout, InstructorPipSize } from '../types/instructorVideo';
 import type { BreathFieldMode } from '../types/renderer';
 import type { VisualLayer } from '../renderer/types';
+import type { MediaOwnership } from '../types/media';
 
 export interface CompositionTechnique {
   strengthLevel?: number;
@@ -175,11 +176,23 @@ export function composeVisualMix(input: CompositionInput): VisualMix {
   };
 }
 
-/** Layer graph for the practice screen, bottom to top (z-order follows `--layer-*` in globals.css). */
+/**
+ * Layer graph for the practice screen, bottom to top (z-order follows
+ * `--layer-*` in globals.css). With `media`, the plate / underlay the GPU
+ * media compositor draws are GPU layers timed by their own passes.
+ */
 export function describeLayers(
   mix: VisualMix,
-  governor: { overlayEnabled: boolean; bloomLevels: number; gpuPassBreakdown: Readonly<Record<string, number>> | null },
+  governor: {
+    overlayEnabled: boolean;
+    bloomLevels: number;
+    gpuPassBreakdown: Readonly<Record<string, number>> | null;
+    /** The governor's media knob: false = the GPU underlay's sample pass is shed. */
+    videoSampleEnabled?: boolean;
+  },
+  media: MediaOwnership = { plate: 'css', video: 'dom' },
 ): VisualLayer[] {
+  const gpuUnderlay = media.video === 'gpu' && mix.video.mode === 'underlay';
   const gpu = governor.gpuPassBreakdown;
   // Labels are the FramePass labels (gpuTimestamps / passes / breathField).
   const gpuMs = (...labels: string[]) => {
@@ -188,17 +201,28 @@ export function describeLayers(
     return hits.length ? hits.reduce((sum, label) => sum + gpu[label], 0) : null;
   };
   return [
-    { id: 'plate', kind: 'css', zIndexVar: '--layer-plate', opacity: mix.plateOpacity, blendMode: 'normal', enabled: mix.plateOpacity > 0, gpuMs: null },
+    media.plate === 'gpu'
+      ? { id: 'plate', kind: 'gpu', zIndexVar: '--layer-scene', opacity: mix.plateOpacity, blendMode: 'normal', enabled: mix.plateOpacity > 0, gpuMs: gpuMs('backdrop') }
+      : { id: 'plate', kind: 'css', zIndexVar: '--layer-plate', opacity: mix.plateOpacity, blendMode: 'normal', enabled: mix.plateOpacity > 0, gpuMs: null },
     {
       id: 'instructor',
-      kind: 'video',
-      zIndexVar: mix.video.mode === 'pip' ? '--layer-pip' : '--layer-video',
+      kind: gpuUnderlay ? 'gpu' : 'video',
+      zIndexVar: mix.video.mode === 'pip' ? '--layer-pip' : gpuUnderlay ? '--layer-scene' : '--layer-video',
       opacity: mix.video.mode === 'underlay' ? mix.video.underlayOpacity : mix.video.mode === 'off' ? 0 : 1,
       blendMode: 'normal',
-      enabled: mix.video.mode !== 'off',
-      gpuMs: null,
+      enabled: mix.video.mode !== 'off' && !(gpuUnderlay && governor.videoSampleEnabled === false),
+      gpuMs: gpuUnderlay ? gpuMs('video') : null,
     },
-    { id: 'scene', kind: 'gpu', zIndexVar: '--layer-scene', opacity: 1, blendMode: mix.sceneBlend, enabled: true, gpuMs: gpuMs('scene', 'field-sim', 'particles') },
+    {
+      id: 'scene',
+      kind: 'gpu',
+      zIndexVar: '--layer-scene',
+      opacity: 1,
+      // Composited onto the GPU backdrop with the same screen blend the CSS used.
+      blendMode: media.plate === 'gpu' || media.video === 'gpu' ? 'screen' : mix.sceneBlend,
+      enabled: true,
+      gpuMs: gpuMs('scene', 'field-sim', 'particles', 'composite'),
+    },
     { id: 'overlay', kind: 'gpu', zIndexVar: '--layer-scene', opacity: 1, blendMode: 'screen', enabled: governor.overlayEnabled, gpuMs: gpuMs('overlay') },
     { id: 'post', kind: 'gpu', zIndexVar: '--layer-scene', opacity: 1, blendMode: 'normal', enabled: governor.bloomLevels > 0, gpuMs: gpuMs('bloom', 'tonemap') },
     { id: 'wash', kind: 'css', zIndexVar: '--layer-wash', opacity: mix.washOpacity, blendMode: 'normal', enabled: true, gpuMs: null },

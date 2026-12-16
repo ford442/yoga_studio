@@ -37,6 +37,7 @@ const requiredPaths = [
   '/yoga-regular/hud.wgsl',
   '/yoga-regular/text.wgsl',
   '/yoga-regular/render.wgsl',
+  '/compositor/composite.wgsl',
 ];
 
 function fail(message) {

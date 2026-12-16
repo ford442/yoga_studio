@@ -198,10 +198,10 @@ export function runDownsample2d(
 /**
  * 256-entry grade over R/G/B.
  *
- * No production caller yet — the GPU media compositor is the intended one, and
- * this tier exists so a 1920x1080 LUT pass does not have to be a scalar JS loop
- * on the breath rAF when it lands. Until then it is covered by the unit tests
- * and the host C++ goldens only. See docs/gpu-chores.md, "Jobs".
+ * Called once per plate by the GPU media compositor's ingest
+ * (`app/renderer/compositor/plateIngest.ts`) with the histogram-derived curve
+ * from `app/lib/plateGrade.ts`. The WASM tier keeps a full-size plate off a
+ * scalar JS loop when WebGPU compute is off. See docs/gpu-chores.md, "Jobs".
  */
 export function runLutU8Map(
   source: ChoreImageSource,

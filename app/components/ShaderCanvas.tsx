@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { probeCapabilities, mountRenderer, pickInitialMode } from '../renderer/selectBackend';
 import { resolveFieldCeiling, resolveMaxDpr, resolveQualityPreset } from '../renderer/quality';
 import {
@@ -13,6 +13,7 @@ import {
 } from '../renderer/frameGovernor';
 import { getChoresStatus, setChoresPaused } from '../lib/gpuChores';
 import type { AnimatedUniformValues } from '../renderer/types';
+import type { MediaCompositorReport, MediaRequest } from '../types/media';
 import {
   type BreathFieldMode,
   type BreathFieldStatus,
@@ -56,6 +57,15 @@ interface ShaderCanvasProps {
   persistedGovernorTier?: GovernorPersistedTier;
   onGovernorTierChange?: (tier: GovernorPersistedTier) => void;
   onDiagnostics?: (state: RendererDiagnosticsState) => void;
+  /**
+   * GPU media compositor (#110, WebGPU only): plate / instructor underlay to
+   * draw behind the scene. Read every frame through a ref, never a remount.
+   */
+  mediaRequest?: MediaRequest | null;
+  /** The instructor `<video>` to sample this frame (React keeps decode + sync). */
+  getMediaVideo?: () => HTMLVideoElement | null;
+  /** The WebGPU backend's compositor report; null whenever no WebGPU backend is running. */
+  onMediaReport?: (report: MediaCompositorReport | null) => void;
 }
 
 type ShaderPropsRef = Required<
@@ -96,11 +106,14 @@ const toBaseTier = (
   qualityPreset: number,
   overlayEnabled: boolean,
   field: FieldTier,
+  videoSampleEnabled: boolean,
 ): GovernorTierInput => ({
   resolutionScale: 1,
   qualityPreset: qualityPreset >= 0.5 ? 1 : 0,
   overlayEnabled,
   ...field,
+  // Only a sampled underlay gives the governor a video pass to shed.
+  videoSampleEnabled,
 });
 
 /** Thin React shell around the renderer backends: owns refs, prop plumbing, and diagnostics reporting. */
@@ -133,6 +146,9 @@ const ShaderCanvas: React.FC<ShaderCanvasProps> = ({
   persistedGovernorTier,
   onGovernorTierChange,
   onDiagnostics,
+  mediaRequest = null,
+  getMediaVideo,
+  onMediaReport,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -152,6 +168,7 @@ const ShaderCanvas: React.FC<ShaderCanvasProps> = ({
     particleLevel: 0,
     bloomLevels: 0,
     hdrEnabled: false,
+    videoSampleEnabled: false,
     lastChoreMs: null,
     bound: null,
     choresPaused: false,
@@ -177,6 +194,17 @@ const ShaderCanvas: React.FC<ShaderCanvasProps> = ({
     unavailable: fieldStatus.status === 'unavailable',
   });
   const { particleLevel: fieldParticles, bloomLevels: fieldBloom, hdrEnabled: fieldHdr } = fieldCeiling;
+  const mediaVideoWanted = rendererMode === 'webgpu' && Boolean(mediaRequest?.video);
+
+  // The backend reads these every frame; layout effects so a frame never sees a stale request.
+  const mediaRequestRef = useRef(mediaRequest);
+  const getMediaVideoRef = useRef(getMediaVideo);
+  const onMediaReportRef = useRef(onMediaReport);
+  useLayoutEffect(() => {
+    mediaRequestRef.current = mediaRequest;
+    getMediaVideoRef.current = getMediaVideo;
+    onMediaReportRef.current = onMediaReport;
+  }, [mediaRequest, getMediaVideo, onMediaReport]);
 
   const pauseRef = useRef(pauseRendering);
   const onGovernorTiersChangeRef = useRef(onGovernorTierChange);
@@ -200,7 +228,7 @@ const ShaderCanvas: React.FC<ShaderCanvasProps> = ({
   const publishDiagnosticsRef = useRef<() => void>(() => {});
   if (governorRef.current == null) {
     governorRef.current = createFrameGovernor({
-      base: toBaseTier(effectiveQualityPreset, effectiveOverlayEnabled, fieldCeiling),
+      base: toBaseTier(effectiveQualityPreset, effectiveOverlayEnabled, fieldCeiling, mediaVideoWanted),
       initial: parseGovernorTier(persistedGovernorTier),
     });
   }
@@ -247,8 +275,8 @@ const ShaderCanvas: React.FC<ShaderCanvasProps> = ({
       particleLevel: fieldParticles,
       bloomLevels: fieldBloom,
       hdrEnabled: fieldHdr,
-    }));
-  }, [effectiveQualityPreset, effectiveOverlayEnabled, fieldParticles, fieldBloom, fieldHdr]);
+    }, mediaVideoWanted));
+  }, [effectiveQualityPreset, effectiveOverlayEnabled, fieldParticles, fieldBloom, fieldHdr, mediaVideoWanted]);
 
   // Publish diagnostics + data-attribute snapshot on an interval (external timer callback).
   useEffect(() => {
@@ -299,6 +327,10 @@ const ShaderCanvas: React.FC<ShaderCanvasProps> = ({
         gpuFailureReason: backendDiagnosticsRef.current.gpuFailureReason,
         webgpuProbe: backendDiagnosticsRef.current.webgpuProbe,
         chores,
+        ...(meta.rendererMode === 'webgpu' && backendDiagnosticsRef.current.media
+          ? { media: backendDiagnosticsRef.current.media }
+          : {}),
+        videoSampleEnabled: snap.videoSampleEnabled,
       });
     };
 
@@ -377,6 +409,8 @@ const ShaderCanvas: React.FC<ShaderCanvasProps> = ({
         resolveMaxDpr(propsRef.current.qualityPreset, effectiveMaxDpr) * governor.getSnapshot().resolutionScale,
       getUniformSnapshot,
       getTimeScale: () => propsRef.current.timeScale,
+      getMediaRequest: () => mediaRequestRef.current ?? null,
+      getMediaVideo: () => getMediaVideoRef.current?.() ?? null,
       onGovernorChange: () => {
         const snap = governor.getSnapshot();
         onGovernorTiersChangeRef.current?.({
@@ -386,6 +420,7 @@ const ShaderCanvas: React.FC<ShaderCanvasProps> = ({
           particleLevel: snap.particleLevel,
           bloomLevels: snap.bloomLevels,
           hdrEnabled: snap.hdrEnabled,
+          videoSampleEnabled: snap.videoSampleEnabled,
         });
         setGovernorSnap(snap);
       },
@@ -400,6 +435,7 @@ const ShaderCanvas: React.FC<ShaderCanvasProps> = ({
           const reason = next.breathFieldReason;
           setFieldStatus((prev) => (prev.status === status && prev.reason === reason ? prev : { status, reason }));
         }
+        if ('media' in next) onMediaReportRef.current?.(next.media ?? null);
         if (next.gpuFailureStage || next.webgpuProbe) publishDiagnosticsRef.current();
       },
       onFallback: (nextMode, reason) => {
@@ -408,9 +444,18 @@ const ShaderCanvas: React.FC<ShaderCanvasProps> = ({
       },
     });
 
+    // Only the WebGPU backend composites media; any other backend leaves the
+    // plate and underlay to the DOM.
+    if (rendererMode !== 'webgpu') onMediaReportRef.current?.(null);
+
     // The overlay toggles through the governor's base tier (see `setBase` above),
     // so turning it on/off never remounts the renderer.
-    return unmount;
+    return () => {
+      unmount();
+      // The backend's last word was 'off'; with no backend at all the DOM owns everything.
+      backendDiagnosticsRef.current = { ...backendDiagnosticsRef.current, media: undefined };
+      onMediaReportRef.current?.(null);
+    };
   }, [hydrating, shaderPath, vertexEntry, fragmentEntry, rendererMode, effectiveMaxDpr, effectivePerformanceMode]);
 
   return (
