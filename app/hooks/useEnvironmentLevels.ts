@@ -2,21 +2,16 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  SCRIM_REFERENCE_LUMA,
   areChoresPaused,
-  deriveEnvironmentLevels,
   isGpuComputeDisabled,
-  runDownsample2d,
-  runLumaHistogram,
-  scrimOpacityForLuma,
+  measurePlateLevels,
+  staticLevelsFor,
   type EnvironmentLevels,
 } from '../lib/gpuChores';
 import { resolveAssetUrl } from '../lib/resolveAssetUrl';
 import { createWebGpuChoreExecutor } from '../renderer/gpuChores/webgpuJobs';
 
-/** Thumb size the levels pass works on — small bitmaps only, per the chores kit. */
-export const LEVELS_THUMB_WIDTH = 128;
-export const LEVELS_THUMB_HEIGHT = 72;
+export { LEVELS_THUMB_HEIGHT, LEVELS_THUMB_WIDTH } from '../lib/gpuChores';
 
 /** How long to wait before re-checking a governor-imposed chore pause. */
 export const CHORES_PAUSED_RETRY_MS = 1000;
@@ -24,24 +19,14 @@ export const CHORES_PAUSED_RETRY_MS = 1000;
 const executor = createWebGpuChoreExecutor();
 
 /** Levels derived from the plate's declared average luminance, used until the chore lands. */
-export function staticLevels(averageLuminance?: number): EnvironmentLevels {
-  const luma = averageLuminance ?? SCRIM_REFERENCE_LUMA;
-  return { meanLuma: luma, highlightLuma: luma, scrimOpacity: scrimOpacityForLuma(luma) };
-}
+export const staticLevels = staticLevelsFor;
 
 async function measure(url: string, gpuComputeDisabled: boolean): Promise<EnvironmentLevels> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`levels: ${response.status} ${url}`);
   const bitmap = await createImageBitmap(await response.blob());
   try {
-    // Full plate → thumb on the GPU (it clears the break-even), then the 128px
-    // thumb's histogram on the CPU tier, where a dispatch would not pay off.
-    const thumb = await runDownsample2d(bitmap, LEVELS_THUMB_WIDTH, LEVELS_THUMB_HEIGHT, {
-      executor,
-      gpuComputeDisabled,
-    });
-    const histogram = await runLumaHistogram(thumb.value, { executor, gpuComputeDisabled });
-    return deriveEnvironmentLevels(histogram.value);
+    return (await measurePlateLevels(bitmap, { executor, gpuComputeDisabled })).levels;
   } finally {
     bitmap.close();
   }

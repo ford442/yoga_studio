@@ -4,6 +4,15 @@ import type { RendererBackendContext } from '../types';
 import { READBACK_INTERVAL_FRAMES, TIMESTAMP_QUERY_SLOTS } from '../gpuTimestamps';
 import { OVERLAY_BLEND } from '../overlayWgsl';
 import { MAX_FRAMES_IN_FLIGHT, normalizeCompilationMessages, WebGPUBackend } from '../webgpuBackend';
+import { createMediaCompositor, MediaCompositorUnavailableError, type MediaCompositor } from '../compositor/mediaCompositor';
+import type { FramePass } from '../passes/types';
+import type { MediaRequest } from '../../types/media';
+
+// The real compositor is covered in mediaCompositor.test.ts; here only its seam with the frame loop.
+vi.mock('../compositor/mediaCompositor', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../compositor/mediaCompositor')>();
+  return { ...actual, createMediaCompositor: vi.fn(actual.createMediaCompositor) };
+});
 
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
@@ -120,8 +129,8 @@ function makeContext(canvas: HTMLCanvasElement): RendererBackendContext {
     getTimeScale: () => 1,
     governor: {
       setBase: vi.fn(), setPaused: vi.fn(), noteGpuPass: vi.fn(), noteChore: vi.fn(),
-      noteFrame: vi.fn(() => ({ resolutionScale: 1 as const, qualityPreset: 1 as const, overlayEnabled: true, p75FrameMs: null, p75GpuMs: null, gpuPassBreakdown: null, particleLevel: 0 as const, bloomLevels: 0, hdrEnabled: false, lastChoreMs: null, bound: null, choresPaused: false, instructorVideoEnabled: true, stepDownCount: 0, paused: false, changed: false })),
-      getSnapshot: vi.fn(() => ({ resolutionScale: 1 as const, qualityPreset: 1 as const, overlayEnabled: true, p75FrameMs: null, p75GpuMs: null, gpuPassBreakdown: null, particleLevel: 0 as const, bloomLevels: 0, hdrEnabled: false, lastChoreMs: null, bound: null, choresPaused: false, instructorVideoEnabled: true, stepDownCount: 0, paused: false })),
+      noteFrame: vi.fn(() => ({ resolutionScale: 1 as const, qualityPreset: 1 as const, overlayEnabled: true, p75FrameMs: null, p75GpuMs: null, gpuPassBreakdown: null, particleLevel: 0 as const, bloomLevels: 0, hdrEnabled: false, videoSampleEnabled: false, lastChoreMs: null, bound: null, choresPaused: false, instructorVideoEnabled: true, stepDownCount: 0, paused: false, changed: false })),
+      getSnapshot: vi.fn(() => ({ resolutionScale: 1 as const, qualityPreset: 1 as const, overlayEnabled: true, p75FrameMs: null, p75GpuMs: null, gpuPassBreakdown: null, particleLevel: 0 as const, bloomLevels: 0, hdrEnabled: false, videoSampleEnabled: false, lastChoreMs: null, bound: null, choresPaused: false, instructorVideoEnabled: true, stepDownCount: 0, paused: false })),
     },
     shouldRender: () => true,
     onFatalError: vi.fn(),
@@ -716,6 +725,229 @@ describe('WebGPUBackend', () => {
     rafCallbacks.shift()?.(116);
     expect(first.device.queue.submit).toHaveBeenCalledTimes(MAX_FRAMES_IN_FLIGHT + 1);
     backend.stop();
+  });
+
+  describe('media compositor', () => {
+    const plateRequest: MediaRequest = {
+      plate: {
+        id: 'temple-dawn',
+        imageSrc: 'backgrounds/temple-dawn-16x9.jpg',
+        opacity: 0.5,
+        blendMode: 'multiply',
+        kenBurns: false,
+        tints: [],
+        grade: { rgb: [0, 0, 0], alpha: 0 },
+      },
+      video: null,
+      gpuComputeEnabled: true,
+    };
+
+    /** A stand-in compositor: two passes that draw onto `presentView`. */
+    function fakeCompositor(options: { active?: boolean; encodeError?: Error } = {}) {
+      const sceneTarget = { kind: 'media-scene-target' } as unknown as GPUTextureView;
+      const pass = (label: string, loadOp: GPULoadOp): FramePass => ({
+        label,
+        enabled: () => true,
+        encode: (encoder, frame) => {
+          if (options.encodeError && label === 'composite') throw options.encodeError;
+          encoder.beginRenderPass({ label, colorAttachments: [{ view: frame.presentView, loadOp, storeOp: 'store' }] }).end();
+        },
+      });
+      const compositor = {
+        externalTexture: true,
+        passes: [pass('backdrop', 'clear'), pass('composite', 'load')],
+        prepare: vi.fn(() => options.active ?? true),
+        sceneTargetView: vi.fn(() => sceneTarget),
+        writeFrame: vi.fn(),
+        report: vi.fn(() => ({ externalTexture: true, plateId: 'temple-dawn' as const, video: 'off' as const })),
+        pending: vi.fn(() => false),
+        destroy: vi.fn(),
+      };
+      return { compositor, sceneTarget };
+    }
+
+    const withMedia = (ctx: RendererBackendContext, request: MediaRequest | null, video: HTMLVideoElement | null = null) => {
+      ctx.getMediaRequest = () => request;
+      ctx.getMediaVideo = () => video;
+    };
+
+    afterEach(() => vi.mocked(createMediaCompositor).mockReset());
+
+    it('builds nothing and keeps the classic frame while React asks for no media', async () => {
+      const first = makeFrameDevice();
+      bootWith(first.device);
+      const ctx = makeContext(makeCanvas());
+      withMedia(ctx, null);
+      const backend = new WebGPUBackend();
+      await backend.start(ctx);
+      rafCallbacks.shift()?.(0);
+      expect(createMediaCompositor).not.toHaveBeenCalled();
+      expect(first.encoder.beginRenderPass).toHaveBeenCalledTimes(2);
+      backend.stop();
+    });
+
+    it('renders the scene offscreen and composites onto the canvas once the compositor is ready', async () => {
+      const first = makeFrameDevice();
+      const canvasView = { kind: 'canvas-view' };
+      canvasContext.getCurrentTexture = vi.fn(() => ({ createView: () => canvasView, format: 'bgra8unorm' }));
+      bootWith(first.device);
+      const { compositor, sceneTarget } = fakeCompositor();
+      vi.mocked(createMediaCompositor).mockResolvedValue(compositor as unknown as MediaCompositor);
+      const ctx = makeContext(makeCanvas());
+      const video = document.createElement('video');
+      withMedia(ctx, plateRequest, video);
+      const backend = new WebGPUBackend();
+      await backend.start(ctx);
+
+      // Frame 1 starts the build and is still the classic two passes.
+      rafCallbacks.shift()?.(0);
+      expect(createMediaCompositor).toHaveBeenCalledTimes(1);
+      expect(ctx.onBackendDiagnostics).toHaveBeenCalledWith({ media: expect.objectContaining({ status: 'building' }) });
+      expect(first.encoder.beginRenderPass).toHaveBeenCalledTimes(2);
+      await flush();
+      expect(ctx.onBackendDiagnostics).toHaveBeenCalledWith({ media: expect.objectContaining({ status: 'ready', plateId: 'temple-dawn' }) });
+
+      rafCallbacks.shift()?.(16);
+      expect(compositor.prepare).toHaveBeenCalledWith(expect.objectContaining({
+        request: plateRequest,
+        video,
+        // jsdom: devicePixelRatio 1, so the canvas is its CSS size.
+        width: 320,
+        height: 180,
+        devicePixelRatio: 1,
+        videoSampleEnabled: false,
+      }));
+      expect(compositor.writeFrame).toHaveBeenCalledTimes(1);
+      const descriptors = first.encoder.beginRenderPass.mock.calls.slice(2).map(([descriptor]) => descriptor);
+      expect(descriptors.map((descriptor) => descriptor.label)).toEqual([
+        'Sacred Breath scene pass',
+        'Sacred Breath overlay pass',
+        'backdrop',
+        'composite',
+      ]);
+      const views = descriptors.map((descriptor) => [...descriptor.colorAttachments][0]!.view);
+      // Scene + overlay draw into the offscreen target; the media passes onto the canvas.
+      expect(views).toEqual([sceneTarget, sceneTarget, canvasView, canvasView]);
+      // Still one encoder and one submit per frame.
+      expect(first.device.queue.submit).toHaveBeenCalledTimes(2);
+      backend.stop();
+      expect(compositor.destroy).toHaveBeenCalled();
+    });
+
+    it('keeps the classic frame while the compositor has nothing on screen yet', async () => {
+      const first = makeFrameDevice();
+      bootWith(first.device);
+      const { compositor } = fakeCompositor({ active: false });
+      vi.mocked(createMediaCompositor).mockResolvedValue(compositor as unknown as MediaCompositor);
+      const ctx = makeContext(makeCanvas());
+      withMedia(ctx, plateRequest);
+      const backend = new WebGPUBackend();
+      await backend.start(ctx);
+      rafCallbacks.shift()?.(0);
+      await flush();
+      rafCallbacks.shift()?.(16);
+      expect(compositor.prepare).toHaveBeenCalled();
+      expect(compositor.sceneTargetView).not.toHaveBeenCalled();
+      expect(first.encoder.beginRenderPass).toHaveBeenCalledTimes(4);
+      backend.stop();
+    });
+
+    it('lets the governor switch the video sample pass off independently of the scene', async () => {
+      const first = makeFrameDevice();
+      bootWith(first.device);
+      const { compositor } = fakeCompositor();
+      vi.mocked(createMediaCompositor).mockResolvedValue(compositor as unknown as MediaCompositor);
+      const ctx = makeContext(makeCanvas());
+      withMedia(ctx, { ...plateRequest, video: { opacity: 0.2, brightness: 1, saturation: 0.75, blurCssPx: 12, shade: 1 } });
+      const snap = { ...ctx.governor.getSnapshot(), videoSampleEnabled: true };
+      ctx.governor.getSnapshot = vi.fn(() => snap);
+      ctx.governor.noteFrame = vi.fn(() => ({ ...snap, changed: false }));
+      const backend = new WebGPUBackend();
+      await backend.start(ctx);
+      rafCallbacks.shift()?.(0);
+      await flush();
+      rafCallbacks.shift()?.(16);
+      expect(compositor.prepare).toHaveBeenLastCalledWith(expect.objectContaining({ videoSampleEnabled: true }));
+
+      snap.videoSampleEnabled = false;
+      rafCallbacks.shift()?.(32);
+      expect(compositor.prepare).toHaveBeenLastCalledWith(expect.objectContaining({ videoSampleEnabled: false }));
+      // The CPU ladder stopping decode stops the sampling too.
+      snap.videoSampleEnabled = true;
+      snap.instructorVideoEnabled = false;
+      rafCallbacks.shift()?.(48);
+      expect(compositor.prepare).toHaveBeenLastCalledWith(expect.objectContaining({ videoSampleEnabled: false }));
+      backend.stop();
+    });
+
+    it('reports the compositor unavailable (CSS/DOM layers come back) when it cannot be built', async () => {
+      const first = makeFrameDevice();
+      bootWith(first.device);
+      vi.mocked(createMediaCompositor).mockRejectedValue(new MediaCompositorUnavailableError('composite.wgsl 3:1 bad'));
+      const ctx = makeContext(makeCanvas());
+      withMedia(ctx, plateRequest);
+      const backend = new WebGPUBackend();
+      await backend.start(ctx);
+      rafCallbacks.shift()?.(0);
+      await flush();
+      expect(ctx.onBackendDiagnostics).toHaveBeenCalledWith({
+        media: expect.objectContaining({ status: 'unavailable', reason: 'composite.wgsl 3:1 bad' }),
+      });
+      rafCallbacks.shift()?.(16);
+      expect(createMediaCompositor).toHaveBeenCalledTimes(1);
+      expect(first.encoder.beginRenderPass).toHaveBeenCalledTimes(4);
+      expect(ctx.onFatalError).not.toHaveBeenCalled();
+      backend.stop();
+    });
+
+    it('blames a failing media frame on the compositor, not the session', async () => {
+      const first = makeFrameDevice();
+      bootWith(first.device);
+      const { compositor } = fakeCompositor({ encodeError: new Error('Media composite pass: bad view') });
+      vi.mocked(createMediaCompositor).mockResolvedValue(compositor as unknown as MediaCompositor);
+      const ctx = makeContext(makeCanvas());
+      withMedia(ctx, plateRequest);
+      const backend = new WebGPUBackend();
+      await backend.start(ctx);
+      rafCallbacks.shift()?.(0);
+      await flush();
+      rafCallbacks.shift()?.(16);
+      expect(compositor.destroy).toHaveBeenCalled();
+      expect(ctx.onBackendDiagnostics).toHaveBeenCalledWith({ media: expect.objectContaining({ status: 'unavailable' }) });
+      expect(ctx.onFatalError).not.toHaveBeenCalled();
+      // Next frame is the classic one again; the compositor is not rebuilt for this device.
+      rafCallbacks.shift()?.(32);
+      expect(createMediaCompositor).toHaveBeenCalledTimes(1);
+      backend.stop();
+    });
+
+    it('blames a validation error from a media frame on the compositor', async () => {
+      const first = makeFrameDevice();
+      let failNext = false;
+      (first.device as unknown as { popErrorScope: ReturnType<typeof vi.fn> }).popErrorScope = vi.fn(async () => {
+        if (!failNext) return null;
+        failNext = false;
+        return { message: 'Media backdrop pass: texture destroyed' } as GPUError;
+      });
+      bootWith(first.device);
+      const { compositor } = fakeCompositor();
+      vi.mocked(createMediaCompositor).mockResolvedValue(compositor as unknown as MediaCompositor);
+      const ctx = makeContext(makeCanvas());
+      withMedia(ctx, plateRequest);
+      const backend = new WebGPUBackend();
+      await backend.start(ctx);
+      rafCallbacks.shift()?.(0);
+      await flush();
+      failNext = true;
+      rafCallbacks.shift()?.(16);
+      await flush();
+      expect(compositor.destroy).toHaveBeenCalled();
+      expect(ctx.onBackendDiagnostics).toHaveBeenCalledWith({
+        media: expect.objectContaining({ status: 'unavailable', reason: expect.stringContaining('texture destroyed') }),
+      });
+      expect(ctx.onFatalError).not.toHaveBeenCalled();
+      backend.stop();
+    });
   });
 
   it('suppresses stale async initialization after stop', async () => {

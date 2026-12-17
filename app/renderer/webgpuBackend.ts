@@ -2,6 +2,7 @@ import { monotonicNow } from '../lib/monotonicClock';
 import { resolveAssetUrl } from '../lib/resolveAssetUrl';
 import { buildUniformBuffer, UNIFORM_BUFFER_SIZE } from '../lib/shaderContract';
 import { loadWgslSource } from '../lib/wgslModules';
+import { MEDIA_REPORT_OFF, type MediaCompositorReport } from '../types/media';
 import type {
   GpuFailureStage,
   RendererAdapterInfo,
@@ -27,6 +28,13 @@ import { buildOverlayWgsl, OVERLAY_BLEND, OVERLAY_FRAGMENT_ENTRY, OVERLAY_VERTEX
 import { createFramePipelineLayouts, type FramePipelineLayouts, UNIFORMS_BINDING } from './pipelineLayout';
 import type { RendererBackend, RendererBackendContext } from './types';
 import { createWithValidationScope, GpuStageError } from './gpuValidation';
+import {
+  createMediaCompositor,
+  MediaCompositorUnavailableError,
+  supportsExternalTexture,
+  type MediaCompositor,
+} from './compositor/mediaCompositor';
+import { createWebGpuChoreExecutor } from './gpuChores/webgpuJobs';
 
 export { createWithValidationScope, GpuStageError };
 
@@ -50,6 +58,15 @@ type FieldState =
   | { status: 'building' }
   | { status: 'ready'; field: BreathField }
   | { status: 'unavailable'; reason: string };
+
+type MediaState =
+  | { status: 'idle' }
+  | { status: 'building' }
+  | { status: 'ready'; compositor: MediaCompositor }
+  | { status: 'unavailable'; reason: string };
+
+/** Errors from passes labelled "Media …" belong to the compositor, not the field. */
+const MEDIA_ERROR_PATTERN = /\bMedia\b/;
 
 type ShaderModuleWithOptionalInfo = GPUShaderModule & {
   getCompilationInfo?: () => Promise<GPUCompilationInfo>;
@@ -136,6 +153,11 @@ export class WebGPUBackend implements RendererBackend {
   /** Built lazily the first time the governor asks for particles or HDR. */
   private fieldState: FieldState = { status: 'idle' };
   private fieldGeneration = 0;
+  /** GPU media compositor (#110): built lazily the first time React asks for a plate or underlay. */
+  private mediaState: MediaState = { status: 'idle' };
+  private mediaGeneration = 0;
+  private mediaReportKey = '';
+  private readonly mediaExecutor = createWebGpuChoreExecutor();
   private frameIndex = 0;
   private framesInFlight = 0;
   /** Bumped per device so a lost device's work-done callbacks can't skew the count. */
@@ -390,6 +412,7 @@ export class WebGPUBackend implements RendererBackend {
     this.inFlightEpoch += 1;
     this.framesInFlight = 0;
     this.destroyField();
+    this.destroyMedia();
     const format = this.format;
     const scenePass = createScenePass((target) => {
       if (target === format) return pipeline;
@@ -481,6 +504,7 @@ export class WebGPUBackend implements RendererBackend {
     this.cancelFrame();
     this.loopArgs = null;
     this.destroyField();
+    this.destroyMedia();
     this.destroyFrameTimer();
     lendChoreDevice(null, 'renderer device lost');
     if (this.recoveryAttempted) {
@@ -581,6 +605,79 @@ export class WebGPUBackend implements RendererBackend {
         if (generation !== this.fieldGeneration || this.cancelled) return;
         const reason = error instanceof BreathFieldUnavailableError ? error.message : String(error);
         this.markFieldUnavailable(reason, error);
+        this.scheduleFrame();
+      },
+    );
+  }
+
+  private destroyMedia(): void {
+    this.mediaGeneration += 1;
+    if (this.mediaState.status === 'ready') {
+      try { this.mediaState.compositor.destroy(); } catch { /* device already gone */ }
+    }
+    this.mediaState = { status: 'idle' };
+    this.reportMedia();
+  }
+
+  /** Publish the compositor's state when it changed (React decides layer ownership from it). */
+  private reportMedia(): void {
+    const state = this.mediaState;
+    const externalTexture = this.device ? supportsExternalTexture(this.device) : false;
+    const report: MediaCompositorReport =
+      state.status === 'ready'
+        ? { status: 'ready', ...state.compositor.report() }
+        : state.status === 'unavailable'
+          ? { ...MEDIA_REPORT_OFF, status: 'unavailable', reason: state.reason, externalTexture }
+          : { ...MEDIA_REPORT_OFF, status: state.status === 'idle' ? 'off' : 'building', externalTexture };
+    const key = JSON.stringify(report);
+    if (key === this.mediaReportKey) return;
+    this.mediaReportKey = key;
+    this.ctx?.onBackendDiagnostics?.({ media: report });
+  }
+
+  /** Disable the compositor for this device; React puts the plate / underlay back in the DOM. */
+  private markMediaUnavailable(reason: string, error?: unknown): void {
+    console.warn(`[WebGPU] media compositor unavailable: ${reason}`, error ?? '');
+    if (this.mediaState.status === 'ready') {
+      try { this.mediaState.compositor.destroy(); } catch { /* device already gone */ }
+    }
+    this.mediaGeneration += 1;
+    this.mediaState = { status: 'unavailable', reason };
+    this.reportMedia();
+  }
+
+  private ensureMedia(device: GPUDevice): void {
+    const args = this.loopArgs;
+    if (!args || !this.format || this.mediaState.status !== 'idle') return;
+    const generation = ++this.mediaGeneration;
+    this.mediaState = { status: 'building' };
+    this.reportMedia();
+    createMediaCompositor({
+      device,
+      uniformsLayout: args.layouts.uniforms,
+      swapFormat: this.format,
+      loadSource: (path) => loadWgslSource(resolveAssetUrl(path)),
+      resolveUrl: resolveAssetUrl,
+      executor: this.mediaExecutor,
+      onChange: () => {
+        if (generation !== this.mediaGeneration) return;
+        this.reportMedia();
+        this.scheduleFrame();
+      },
+    }).then(
+      (compositor) => {
+        if (generation !== this.mediaGeneration || this.cancelled) {
+          compositor.destroy();
+          return;
+        }
+        this.mediaState = { status: 'ready', compositor };
+        this.reportMedia();
+        this.scheduleFrame();
+      },
+      (error: unknown) => {
+        if (generation !== this.mediaGeneration || this.cancelled) return;
+        const reason = error instanceof MediaCompositorUnavailableError ? error.message : String(error);
+        this.markMediaUnavailable(reason, error);
         this.scheduleFrame();
       },
     );
@@ -690,6 +787,18 @@ export class WebGPUBackend implements RendererBackend {
       this.scheduleFrame();
       return;
     }
+    const mediaRequest = ctx.getMediaRequest?.() ?? null;
+    const wantsMedia = mediaRequest !== null && (mediaRequest.plate !== null || mediaRequest.video !== null);
+    if (wantsMedia && this.mediaState.status === 'idle') this.ensureMedia(device);
+    // A capture that asked for media waits for the compositor and its plate.
+    if (
+      readback?.request.media && wantsMedia &&
+      (this.mediaState.status === 'building' ||
+        (this.mediaState.status === 'ready' && this.mediaState.compositor.pending()))
+    ) {
+      this.scheduleFrame();
+      return;
+    }
     if (readback) this.pendingReadbacks.shift();
     const fieldState = this.fieldState;
     const field = wantsField && fieldState.status === 'ready' ? fieldState.field : null;
@@ -710,16 +819,50 @@ export class WebGPUBackend implements RendererBackend {
       resolution: { x: canvas.width, y: canvas.height },
     });
 
-    // Field frames run inside error scopes: a bad field pass disables the
-    // field instead of reaching the uncaptured-error → fatal banner path.
-    const scoped = field !== null;
+    // Media compositor: plate / underlay behind the scene. Inactive = the
+    // classic scene → overlay straight to the canvas, untouched.
+    const mediaState = this.mediaState;
+    const compositor = mediaState.status === 'ready' ? mediaState.compositor : null;
+    let mediaActive = false;
+    if (compositor) {
+      try {
+        const nowMs = monotonicNow();
+        mediaActive = compositor.prepare({
+          request: mediaRequest,
+          video: ctx.getMediaVideo?.() ?? null,
+          // Ken Burns runs on wall time like the CSS animation it replaces (fixed for captures).
+          timeSec: readback ? readback.request.time : (nowMs - (this.startTime ?? nowMs)) / 1000,
+          nowMs,
+          dtSec: Math.max(gate.deltaMs, 0) / 1000,
+          width: canvas.width,
+          height: canvas.height,
+          devicePixelRatio: canvas.clientWidth > 0 ? canvas.width / canvas.clientWidth : 1,
+          // The CPU ladder's video relief stops decode; a stopped clip isn't worth sampling either.
+          videoSampleEnabled: (gate.governor.videoSampleEnabled ?? true) && gate.governor.instructorVideoEnabled,
+        });
+      } catch (error) {
+        this.markMediaUnavailable('media frame setup threw', error);
+        mediaActive = false;
+      }
+      this.reportMedia();
+    }
+
+    // Field and media frames run inside error scopes: a bad optional pass
+    // disables that layer instead of reaching the uncaptured-error → fatal
+    // banner path.
+    const media = mediaActive ? compositor : null;
+    const scoped = field !== null || media !== null;
     const scopedGeneration = this.fieldGeneration;
+    const scopedMediaGeneration = this.mediaGeneration;
     let scopesOpen = false;
     try {
       device.queue.writeBuffer(args.uniformBuffer, 0, uniforms as GPUAllowSharedBufferSource);
       const timer = this.frameTimer;
       const sampling = timer?.beginFrame() ?? false;
       const hdr = field !== null && tier.hdrEnabled && field.hdrStatus() === 'ready';
+      // With media behind it, the scene's 8-bit image goes to the compositor's
+      // offscreen target (same format, so every scene pipeline is unchanged).
+      const sceneImage = media ? media.sceneTargetView() : view;
       const frame: PassFrame = {
         device,
         uniforms: args.bindGroup,
@@ -728,9 +871,10 @@ export class WebGPUBackend implements RendererBackend {
         height: canvas.height,
         dtSeconds: Math.min(Math.max(gate.deltaMs, 0) / 1000, MAX_SIM_DT_SECONDS),
         frameIndex: this.frameIndex,
-        swapView: view,
+        swapView: sceneImage,
         swapFormat: this.format ?? texture.format,
-        sceneView: hdr && field ? field.hdrTargetView(canvas.width, canvas.height) : view,
+        presentView: view,
+        sceneView: hdr && field ? field.hdrTargetView(canvas.width, canvas.height) : sceneImage,
         sceneFormat: hdr ? HDR_FORMAT : (this.format ?? texture.format),
         timestampWrites: (label) =>
           !sampling || !timer ? undefined : label === 'scene' ? timer.sceneWrites() : timer.passWrites(label),
@@ -738,12 +882,15 @@ export class WebGPUBackend implements RendererBackend {
       const passes: FramePass[] = field
         ? [field.simPass, args.scenePass, field.particlesPass, field.bloomPass, field.tonemapPass, args.overlayPass]
         : [args.scenePass, args.overlayPass];
+      if (media) passes.push(...media.passes);
       if (scoped) {
         device.pushErrorScope('out-of-memory');
         device.pushErrorScope('validation');
         scopesOpen = true;
       }
       field?.writeFrame(frame);
+      // Imports this frame's instructor texture: it expires when this task ends, after submit.
+      media?.writeFrame();
       const encoder = device.createCommandEncoder();
       const encoded = encodePasses(encoder, frame, passes);
       if (sampling) timer?.resolve(encoder);
@@ -755,9 +902,16 @@ export class WebGPUBackend implements RendererBackend {
         scopesOpen = false;
         const validation = device.popErrorScope();
         const oom = device.popErrorScope();
+        const hadField = field !== null;
         void Promise.all([validation, oom]).then(([validationError, oomError]) => {
           const error = validationError ?? oomError;
-          if (error && scopedGeneration === this.fieldGeneration && this.fieldState.status === 'ready') {
+          if (!error) return;
+          const blameMedia = media !== null && (!hadField || MEDIA_ERROR_PATTERN.test(error.message));
+          if (blameMedia) {
+            if (scopedMediaGeneration === this.mediaGeneration && this.mediaState.status === 'ready') {
+              this.markMediaUnavailable(`media frame failed: ${error.message}`, error);
+            }
+          } else if (scopedGeneration === this.fieldGeneration && this.fieldState.status === 'ready') {
             this.markFieldUnavailable(`field frame failed: ${error.message}`, error);
           }
         }, () => { /* device lost: handled by device.lost */ });
@@ -775,8 +929,10 @@ export class WebGPUBackend implements RendererBackend {
         void device.popErrorScope().catch(() => undefined);
       }
       if (scoped) {
-        // Encoding a field pass threw synchronously: shed the field, keep the session.
-        this.markFieldUnavailable('field frame threw', error);
+        // Encoding an optional pass threw synchronously: shed that layer, keep the session.
+        const message = error instanceof Error ? error.message : String(error);
+        if (media && (!field || MEDIA_ERROR_PATTERN.test(message))) this.markMediaUnavailable('media frame threw', error);
+        else this.markFieldUnavailable('field frame threw', error);
         this.scheduleFrame();
         return;
       }
@@ -800,6 +956,7 @@ export class WebGPUBackend implements RendererBackend {
     this.resizeFn = null;
     this.loopArgs = null;
     this.destroyField();
+    this.destroyMedia();
     this.destroyFrameTimer();
     this.detachUncapturedError();
     try { this.canvasContext?.unconfigure(); } catch { /* optional cleanup */ }

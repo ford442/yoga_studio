@@ -20,6 +20,11 @@ export interface ReadbackRequest {
   overlay?: boolean;
   /** Force breath-field knobs for the captured frame (the field must be buildable). */
   field?: Partial<FieldTier>;
+  /**
+   * Wait for the media compositor to settle (pipelines built, plate ingested
+   * or failed) before capturing, so a capture with a plate shows the plate.
+   */
+  media?: boolean;
 }
 
 export interface ReadbackResult {

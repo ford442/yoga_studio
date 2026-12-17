@@ -6,6 +6,7 @@ import { monotonicNow } from '../../lib/monotonicClock';
 import { useRippleAudio } from '../../hooks/useRippleAudio';
 import type { BreathFieldMode, PerformanceMode, RendererDiagnosticsState, GovernorPersistedTier } from '../../types/renderer';
 import type { SessionMode } from '../../types/sessionMode';
+import type { MediaCompositorReport, MediaOwnership, MediaRequest } from '../../types/media';
 
 interface BreathCanvasProps {
   breathPhase: number;
@@ -20,6 +21,14 @@ interface BreathCanvasProps {
   persistedGovernorTier?: GovernorPersistedTier;
   onGovernorTierChange?: (tier: GovernorPersistedTier) => void;
   onDiagnostics: (state: RendererDiagnosticsState) => void;
+  /** GPU media compositor wiring from `useMediaCompositor` (#110). */
+  media?: {
+    request: MediaRequest | null;
+    ownership: MediaOwnership;
+    report: MediaCompositorReport | null;
+    getVideoElement: () => HTMLVideoElement | null;
+    onMediaReport: (report: MediaCompositorReport | null) => void;
+  };
 }
 
 /** The interactive WebGPU canvas: pointer-driven ripple/mouse uniforms plus the shader itself. */
@@ -36,6 +45,7 @@ export default function BreathCanvas({
   persistedGovernorTier,
   onGovernorTierChange,
   onDiagnostics,
+  media,
 }: BreathCanvasProps) {
   const [mouse, setMouse] = useState({ x: -2, y: -2 });
   const [mouseStrength, setMouseStrength] = useState(0);
@@ -45,6 +55,10 @@ export default function BreathCanvas({
   return (
     <div
       className="layer-scene absolute inset-0"
+      // Which layer draws the backdrop (e2e + diagnostics): gpu = composited on this canvas.
+      data-media-plate={media?.ownership.plate ?? 'css'}
+      data-media-video={media?.ownership.video ?? 'dom'}
+      data-media-status={media?.report?.status ?? 'none'}
       onPointerMove={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
         const dpr = window.devicePixelRatio || 1;
@@ -91,6 +105,9 @@ export default function BreathCanvas({
         vertexEntry={selectedMode.vertexEntry}
         fragmentEntry={selectedMode.fragmentEntry}
         onDiagnostics={onDiagnostics}
+        mediaRequest={media?.request ?? null}
+        getMediaVideo={media?.getVideoElement}
+        onMediaReport={media?.onMediaReport}
         className="w-full h-full"
       />
     </div>

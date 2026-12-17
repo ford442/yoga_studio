@@ -1,4 +1,9 @@
-import { HISTOGRAM_BINS, type HistogramResult } from './types';
+import { runDownsample2d, runLumaHistogram, type ChoreRunOptions } from './runner';
+import { HISTOGRAM_BINS, type ChoreImageSource, type ChoresBackend, type HistogramResult } from './types';
+
+/** Thumb size the levels pass works on — small bitmaps only, per the chores kit. */
+export const LEVELS_THUMB_WIDTH = 128;
+export const LEVELS_THUMB_HEIGHT = 72;
 
 /** Mean luma of the shipped background plates; the scrim is tuned around it. */
 export const SCRIM_REFERENCE_LUMA = 0.11;
@@ -55,4 +60,32 @@ export function deriveEnvironmentLevels(histogram: HistogramResult): Environment
     highlightLuma,
     scrimOpacity: scrimOpacityForLuma(weighted),
   };
+}
+
+/** Levels from a plate's declared average luminance: the stand-in until a measurement lands. */
+export function staticLevelsFor(averageLuminance?: number): EnvironmentLevels {
+  const luma = averageLuminance ?? SCRIM_REFERENCE_LUMA;
+  return { meanLuma: luma, highlightLuma: luma, scrimOpacity: scrimOpacityForLuma(luma) };
+}
+
+export interface MeasuredLevels {
+  histogram: HistogramResult;
+  levels: EnvironmentLevels;
+  /** Tier the thumb's histogram ran on (diagnostics). */
+  backend: ChoresBackend;
+}
+
+/**
+ * Plate → thumb → BT.709 histogram → levels. The full plate is downsampled on
+ * the GPU when it clears the break-even, and the 128px thumb's histogram runs
+ * below it (WASM, else JS). Shared by the CSS background and the GPU media
+ * compositor so a plate is measured the same way on either path.
+ */
+export async function measurePlateLevels(
+  source: ChoreImageSource,
+  options: ChoreRunOptions = {},
+): Promise<MeasuredLevels> {
+  const thumb = await runDownsample2d(source, LEVELS_THUMB_WIDTH, LEVELS_THUMB_HEIGHT, options);
+  const histogram = await runLumaHistogram(thumb.value, options);
+  return { histogram: histogram.value, levels: deriveEnvironmentLevels(histogram.value), backend: histogram.backend };
 }

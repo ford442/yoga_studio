@@ -16,9 +16,16 @@ export interface PassFrame {
   readonly dtSeconds: number;
   /** Monotonic frame counter (respawn hashing, ping-pong parity). */
   readonly frameIndex: number;
-  /** This frame's swap-chain texture view. */
+  /**
+   * Where the 8-bit scene image ends up (tone map, overlay): the swap chain,
+   * or — while the media compositor is active — its offscreen scene target in
+   * the same format, which the composite pass then screen-blends onto
+   * `presentView`. Scene-space passes never need to know which.
+   */
   readonly swapView: GPUTextureView;
   readonly swapFormat: GPUTextureFormat;
+  /** This frame's canvas texture view: only the media compositor's passes draw here directly. */
+  readonly presentView: GPUTextureView;
   /**
    * Where scene-space passes draw (scene, particles): the swap chain, or the
    * HDR target while `tier.hdrEnabled` and the field is ready.

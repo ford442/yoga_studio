@@ -7,7 +7,7 @@ import {
   type Rgba8Image,
 } from '../../lib/gpuChores';
 import { isRgba8Image } from '../../lib/gpuChores/cpuJobs';
-import { createWithValidationScope } from '../webgpuBackend';
+import { createWithValidationScope } from '../gpuValidation';
 import { getChoreDevice } from './choreDevice';
 
 /** 2D chores dispatch at (8,8), per the shared gpu-chores kit. */

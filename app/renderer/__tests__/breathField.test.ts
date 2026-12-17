@@ -95,6 +95,7 @@ const frame = (patch: Omit<Partial<PassFrame>, 'tier'> & { tier?: Partial<PassFr
   frameIndex: 4,
   swapView: { label: 'swap' } as unknown as GPUTextureView,
   swapFormat: 'bgra8unorm',
+  presentView: { label: 'swap' } as unknown as GPUTextureView,
   sceneView: { label: 'swap' } as unknown as GPUTextureView,
   sceneFormat: 'bgra8unorm',
   timestampWrites: () => undefined,

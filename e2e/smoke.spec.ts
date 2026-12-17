@@ -25,6 +25,7 @@ const requiredRootAssets = [
   '/yoga-regular/hud.wgsl',
   '/yoga-regular/text.wgsl',
   '/yoga-regular/render.wgsl',
+  '/compositor/composite.wgsl',
 ];
 
 function firstFile(dir: string, extensions: string[]): string | undefined {

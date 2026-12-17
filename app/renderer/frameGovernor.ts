@@ -45,15 +45,25 @@ export interface FieldTier {
 
 export const FIELD_OFF: FieldTier = { particleLevel: 0, bloomLevels: 0, hdrEnabled: false };
 
-export interface GovernorTier extends FieldTier {
+/**
+ * GPU media compositor knobs (#110). Off by default: the base only allows the
+ * video sample pass while the compositor actually samples an instructor
+ * underlay, so the ladder never spends a step on a layer that isn't there.
+ */
+export interface MediaTier {
+  /** The compositor may import + draw the instructor frame (video-down + video passes). */
+  videoSampleEnabled: boolean;
+}
+
+export interface GovernorTier extends FieldTier, MediaTier {
   resolutionScale: ResolutionScale;
   /** Effective quality ceiling (0=mobile, 1=high). Never raises above the caller's base. */
   qualityPreset: 0 | 1;
   overlayEnabled: boolean;
 }
 
-/** What callers pass as a ceiling / seed: the field knobs are optional and default to off. */
-export type GovernorTierInput = Omit<GovernorTier, keyof FieldTier> & Partial<FieldTier>;
+/** What callers pass as a ceiling / seed: the field and media knobs are optional and default to off. */
+export type GovernorTierInput = Omit<GovernorTier, keyof FieldTier | keyof MediaTier> & Partial<FieldTier & MediaTier>;
 
 /**
  * CPU-relief knobs. Unlike the tier these are not persisted — they describe
@@ -111,6 +121,7 @@ const normalizeBase = (base: GovernorTierInput): GovernorTier => ({
   particleLevel: isParticleLevel(base.particleLevel) ? base.particleLevel : 0,
   bloomLevels: isBloomLevels(base.bloomLevels) ? base.bloomLevels : 0,
   hdrEnabled: base.hdrEnabled === true,
+  videoSampleEnabled: base.videoSampleEnabled === true,
 });
 
 /** Percentile of a non-empty numeric sample list (linear interpolation unused — nearest-rank). */
@@ -137,6 +148,7 @@ const clampTier = (tier: GovernorTier, base: GovernorTier): GovernorTier => {
     // Bloom reads the HDR target; without it there is nothing to bloom.
     bloomLevels: hdrEnabled ? Math.min(tier.bloomLevels, base.bloomLevels) : 0,
     hdrEnabled,
+    videoSampleEnabled: base.videoSampleEnabled && tier.videoSampleEnabled,
   };
 };
 
@@ -151,6 +163,8 @@ const defaultTier = (base: GovernorTier, initial?: Partial<GovernorTier>): Gover
     particleLevel: isParticleLevel(initial?.particleLevel) ? initial.particleLevel : base.particleLevel,
     bloomLevels: isBloomLevels(initial?.bloomLevels) ? initial.bloomLevels : base.bloomLevels,
     hdrEnabled: typeof initial?.hdrEnabled === 'boolean' ? initial.hdrEnabled : base.hdrEnabled,
+    videoSampleEnabled:
+      typeof initial?.videoSampleEnabled === 'boolean' ? initial.videoSampleEnabled : base.videoSampleEnabled,
   };
   return clampTier(seeded, base);
 };
@@ -281,6 +295,12 @@ export function createFrameGovernor(options: FrameGovernorOptions): FrameGoverno
 
   const stepDownGpu = (): boolean => {
     if (stepDownField()) return true;
+    // The instructor underlay is a blurred backdrop: it goes before any pixel
+    // of the scene. The scene, plate and composite passes keep running.
+    if (tier.videoSampleEnabled && base.videoSampleEnabled) {
+      tier = { ...tier, videoSampleEnabled: false };
+      return true;
+    }
     const idx = scaleIndex();
     if (idx >= 0 && idx < GPU_FLOOR_BEFORE_LAYERS) return setScaleIndex(idx + 1);
     if (tier.qualityPreset === 1 && base.qualityPreset === 1) {
@@ -350,7 +370,12 @@ export function createFrameGovernor(options: FrameGovernorOptions): FrameGoverno
     }
     const idx = scaleIndex();
     if (idx > baseScaleIndex() && idx > 0) return setScaleIndex(idx - 1);
-    // Field layers come back last, in reverse of how they were shed.
+    // Then the optional layers, in reverse of how they were shed: the
+    // instructor underlay, then the field.
+    if (!tier.videoSampleEnabled && base.videoSampleEnabled) {
+      tier = { ...tier, videoSampleEnabled: true };
+      return true;
+    }
     if (!tier.hdrEnabled && base.hdrEnabled) {
       tier = { ...tier, hdrEnabled: true };
       return true;
@@ -371,6 +396,7 @@ export function createFrameGovernor(options: FrameGovernorOptions): FrameGoverno
     !relief.instructorVideoEnabled ||
     relief.choresPaused ||
     (!tier.overlayEnabled && base.overlayEnabled) ||
+    (!tier.videoSampleEnabled && base.videoSampleEnabled) ||
     tier.qualityPreset < base.qualityPreset ||
     (scaleIndex() > baseScaleIndex() && scaleIndex() > 0) ||
     (!tier.hdrEnabled && base.hdrEnabled) ||
@@ -383,12 +409,14 @@ export function createFrameGovernor(options: FrameGovernorOptions): FrameGoverno
       base = normalizeBase(nextBase);
       // A newly opened field ceiling (user turned the breath field on) starts
       // at the ceiling rather than waiting out UP_HOLD_MS per level.
-      const opened: Partial<FieldTier> = {};
+      const opened: Partial<FieldTier & MediaTier> = {};
       if (previous.particleLevel === 0 && base.particleLevel > 0) opened.particleLevel = base.particleLevel;
       if (!previous.hdrEnabled && base.hdrEnabled) {
         opened.hdrEnabled = true;
         opened.bloomLevels = base.bloomLevels;
       }
+      // Same for the instructor underlay appearing (guide switched on, GPU took it).
+      if (!previous.videoSampleEnabled && base.videoSampleEnabled) opened.videoSampleEnabled = true;
       tier = clampTier({ ...tier, ...opened }, base);
     },
 
@@ -480,5 +508,6 @@ export function parseGovernorTier(raw: unknown): Partial<GovernorTier> | undefin
   if (isParticleLevel(data.particleLevel)) out.particleLevel = data.particleLevel;
   if (isBloomLevels(data.bloomLevels)) out.bloomLevels = data.bloomLevels;
   if (typeof data.hdrEnabled === 'boolean') out.hdrEnabled = data.hdrEnabled;
+  if (typeof data.videoSampleEnabled === 'boolean') out.videoSampleEnabled = data.videoSampleEnabled;
   return Object.keys(out).length > 0 ? out : undefined;
 }

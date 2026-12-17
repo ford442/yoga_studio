@@ -244,3 +244,106 @@ export function buildDrawArgsReset(): Uint32Array {
   if (vertexCount) words[vertexCount.offset / 4] = PARTICLE_VERTEX_COUNT;
   return words;
 }
+
+// ---------------------------------------------------------------------------
+// Media compositor (issue #110): environment plate + instructor underlay +
+// scene target composited on the GPU. Group 0 stays the 72-byte `Uniforms`
+// above, so every existing scene still validates unchanged.
+//
+// Group 1 (`media`) is shared by every media pass: the per-frame
+// `MediaParams` uniform and one filtering sampler. Group 2 holds the textures
+// a single pass reads, and each pass binds its own group-2 layout:
+//   - the instructor frame is a `texture_external` that expires every frame,
+//     so its bind group must be rebuilt per frame without touching the rest;
+//   - the downsampled video and the scene target are render attachments in
+//     one pass and sampled in another, and a bind group may not carry a
+//     texture the same pass is writing.
+// Binding numbers in group 2 are distinct across passes, so the one WGSL
+// module never aliases a binding point.
+// ---------------------------------------------------------------------------
+
+/** Per-frame media uniforms (group 1, binding 0). Layout derived like the field structs. */
+export const MEDIA_PARAMS_FIELDS = [
+  { name: 'plateUv', type: 'vec4<f32>', description: 'current plate: texture uv = screen uv × xy + zw (cover fit + Ken Burns)' },
+  { name: 'prevPlateUv', type: 'vec4<f32>', description: 'plate fading out during a cross-fade' },
+  { name: 'tintA', type: 'vec4<f32>', description: 'first tint wash: rgb, alpha (theme or chakra)' },
+  {
+    name: 'tintAShape',
+    type: 'vec4<f32>',
+    description: 'reach of tintA: radial = centre xy, radii zw (uv units); linear (w < 0) = clamp(dot(uv, xy) + z)',
+  },
+  { name: 'tintB', type: 'vec4<f32>', description: 'second tint wash: rgb, alpha' },
+  { name: 'tintBShape', type: 'vec4<f32>', description: 'reach of tintB (same encoding as tintAShape)' },
+  { name: 'grade', type: 'vec4<f32>', description: 'theme colour grade over the plate: rgb, alpha' },
+  { name: 'videoUv', type: 'vec4<f32>', description: 'instructor frame: video uv = screen uv × xy + zw' },
+  { name: 'plateOpacity', type: 'f32', description: 'current plate opacity (mix × cross-fade)' },
+  { name: 'prevPlateOpacity', type: 'f32', description: 'outgoing plate opacity' },
+  { name: 'scrimOpacity', type: 'f32', description: 'vignette edge darkness from the plate histogram' },
+  { name: 'blendMode', type: 'f32', description: 'tint/grade blend: 0 normal, 1 multiply, 2 soft-light, 3 overlay' },
+  { name: 'frameShade', type: 'f32', description: '0..1 strength of the top/bottom shade over the plate' },
+  { name: 'videoOpacity', type: 'f32', description: 'instructor underlay opacity' },
+  { name: 'videoBrightness', type: 'f32', description: 'instructor brightness (breath-following)' },
+  { name: 'videoSaturation', type: 'f32', description: 'instructor saturation (0.75 = CSS saturate-75)' },
+  { name: 'videoBlurPx', type: 'f32', description: 'underlay blur radius in canvas pixels' },
+  { name: 'videoShade', type: 'f32', description: '0..1 strength of the dark radial over the underlay' },
+] as const satisfies readonly StorageStructField[];
+
+export const MEDIA_PARAMS_LAYOUT = layoutStruct(MEDIA_PARAMS_FIELDS);
+
+export type MediaParamsValues = {
+  [K in (typeof MEDIA_PARAMS_FIELDS)[number] as K['name']]: K['type'] extends 'vec4<f32>'
+    ? readonly [number, number, number, number]
+    : number;
+};
+
+/** Pack `MediaParams` for `queue.writeBuffer`, honouring the derived offsets. */
+export function buildMediaParams(values: MediaParamsValues): ArrayBuffer {
+  const buffer = new ArrayBuffer(MEDIA_PARAMS_LAYOUT.size);
+  const view = new DataView(buffer);
+  for (const field of MEDIA_PARAMS_LAYOUT.fields) {
+    const value = values[field.name as keyof MediaParamsValues];
+    if (typeof value === 'number') {
+      view.setFloat32(field.offset, value, true);
+    } else {
+      for (let i = 0; i < 4; i += 1) view.setFloat32(field.offset + i * 4, value[i] ?? 0, true);
+    }
+  }
+  return buffer;
+}
+
+/** Which media pass reads a group-2 binding (group-1 entries are shared by all). */
+export type MediaPassId = 'backdrop' | 'video-down' | 'video' | 'composite';
+
+export interface MediaBinding {
+  group: 1 | 2;
+  binding: number;
+  /** The exact WGSL declaration after `@group(g) @binding(b) `; the validator matches it verbatim. */
+  declaration: string;
+  /** Group-2 bindings belong to one pass; group-1 bindings to every media pass. */
+  pass?: MediaPassId;
+}
+
+export const MEDIA_GROUP = 1;
+export const MEDIA_TEXTURES_GROUP = 2;
+
+export const MEDIA_BINDINGS = [
+  { group: 1, binding: 0, declaration: 'var<uniform> media: MediaParams;' },
+  { group: 1, binding: 1, declaration: 'var mediaSampler: sampler;' },
+  { group: 2, binding: 0, declaration: 'var plateTex: texture_2d<f32>;', pass: 'backdrop' },
+  { group: 2, binding: 1, declaration: 'var prevPlateTex: texture_2d<f32>;', pass: 'backdrop' },
+  { group: 2, binding: 2, declaration: 'var videoTex: texture_external;', pass: 'video-down' },
+  { group: 2, binding: 3, declaration: 'var videoSmallTex: texture_2d<f32>;', pass: 'video' },
+  { group: 2, binding: 4, declaration: 'var sceneTex: texture_2d<f32>;', pass: 'composite' },
+] as const satisfies readonly MediaBinding[];
+
+/** Group-2 binding number of a texture, by its WGSL variable name. */
+export const mediaBindingIndex = (name: 'plateTex' | 'prevPlateTex' | 'videoTex' | 'videoSmallTex' | 'sceneTex'): number => {
+  const entry = MEDIA_BINDINGS.find((binding) => binding.declaration.startsWith(`var ${name}:`));
+  if (!entry) throw new Error(`media binding ${name} is not in the contract`);
+  return entry.binding;
+};
+
+/** Structs the composite module must declare exactly as the contract derives them. */
+export const MEDIA_STRUCTS = {
+  MediaParams: MEDIA_PARAMS_FIELDS,
+} as const satisfies Record<string, readonly StorageStructField[]>;

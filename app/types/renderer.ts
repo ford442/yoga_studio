@@ -1,4 +1,5 @@
 import type { ChoresStatus } from '../lib/gpuChores/breadcrumbs';
+import type { MediaCompositorReport } from './media';
 
 export type PerformanceMode = 'auto' | 'performance' | 'quality';
 export type RendererMode = 'webgpu' | 'webgl2' | 'static';
@@ -68,6 +69,8 @@ export interface RendererBackendDiagnostics {
   breathFieldStatus?: BreathFieldStatus;
   /** Why the field pipelines could not be built (limits, compile error). */
   breathFieldReason?: string;
+  /** GPU media compositor (plate + instructor underlay) as last reported by the WebGPU backend. */
+  media?: MediaCompositorReport;
 }
 
 /** Last stable adaptive-quality tier persisted across sessions. */
@@ -78,6 +81,8 @@ export interface GovernorPersistedTier {
   particleLevel?: 0 | 1 | 2 | 3;
   bloomLevels?: number;
   hdrEnabled?: boolean;
+  /** GPU media compositor: instructor underlay sample pass (#110). */
+  videoSampleEnabled?: boolean;
 }
 
 /**
@@ -134,6 +139,10 @@ export interface RendererDiagnosticsState {
   webgpuProbe?: WebGpuProbeResult;
   /** Backend the shared gpu-chores kit (histogram / thumbs / LUT) last ran on. */
   chores?: ChoresStatus;
+  /** GPU media compositor (#110): plate / instructor underlay drawn on the WebGPU canvas. */
+  media?: MediaCompositorReport;
+  /** Governor: the compositor's instructor sample pass may run. */
+  videoSampleEnabled?: boolean;
 }
 
 export interface RendererSettings {
