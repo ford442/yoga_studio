@@ -91,8 +91,68 @@ const SERENE: InstructorStyle = {
   },
 };
 
+const SEATED: InstructorStyle = {
+  id: 'seated',
+  label: 'Seated guide',
+  clips: {
+    inhale: clip('seated_inhale', 'Inhale · arms rise (seated)'),
+    hold1: clip('seated_hold_up', 'Hold · arms high (seated)', 'hold'),
+    exhale: clip('seated_exhale', 'Exhale · arms lower (seated)'),
+    hold2: clip('seated_hold_down', 'Hold · stillness (seated)', 'hold'),
+  },
+};
+
+const WARRIOR: InstructorStyle = {
+  id: 'warrior',
+  label: 'Warrior guide',
+  clips: {
+    inhale: clip('warrior', 'Warrior · inhale'),
+    hold1: clip('warrior', 'Warrior · hold', 'hold'),
+    exhale: clip('warrior', 'Warrior · exhale'),
+    hold2: clip('warrior', 'Warrior · rest', 'hold'),
+  },
+};
+
+const TREE: InstructorStyle = {
+  id: 'tree',
+  label: 'Tree guide',
+  clips: {
+    inhale: clip('tree', 'Tree · inhale'),
+    hold1: clip('tree', 'Tree · hold', 'hold'),
+    exhale: clip('tree', 'Tree · exhale'),
+    hold2: clip('tree', 'Tree · rest', 'hold'),
+  },
+};
+
+const HEART: InstructorStyle = {
+  id: 'heart',
+  label: 'Heart-opening guide',
+  clips: {
+    inhale: clip('heart_opening', 'Heart · open'),
+    hold1: clip('heart_opening', 'Heart · hold', 'hold'),
+    exhale: clip('heart_opening', 'Heart · close'),
+    hold2: clip('heart_opening', 'Heart · rest', 'hold'),
+  },
+};
+
+const TAICHI: InstructorStyle = {
+  id: 'taichi',
+  label: 'Tai-chi guide',
+  clips: {
+    inhale: clip('taichi', 'Tai-chi · flow'),
+    hold1: clip('taichi', 'Tai-chi · hold', 'hold'),
+    exhale: clip('taichi', 'Tai-chi · flow'),
+    hold2: clip('taichi', 'Tai-chi · rest', 'hold'),
+  },
+};
+
 export const INSTRUCTOR_STYLES: Record<string, InstructorStyle> = {
   serene: SERENE,
+  seated: SEATED,
+  warrior: WARRIOR,
+  tree: TREE,
+  heart: HEART,
+  taichi: TAICHI,
 };
 
 export const DEFAULT_INSTRUCTOR_STYLE = SERENE;
@@ -102,19 +162,17 @@ export const NO_INSTRUCTOR = 'none';
 
 /**
  * Map a shader figurePose to an instructor style id, or `NO_INSTRUCTOR`.
- * Standing poses (1, 2, 3, 5, 6) use the standing "serene" arm-raise guide.
- * Seated poses (0, 4) have no matching footage yet, so they show no video
- * rather than a standing figure; point them at a seated style here once
- * footage exists.
+ * Seated poses (0, 4) use the seated style.
+ * Standing poses use matching styles where available.
  */
 export const STYLE_BY_POSE: Readonly<Record<number, string>> = {
-  0: NO_INSTRUCTOR,
-  1: 'serene',
-  2: 'serene',
-  3: 'serene',
-  4: NO_INSTRUCTOR,
-  5: 'serene',
-  6: 'serene',
+  0: 'seated',   // lotus / seated
+  1: 'serene',   // mountain / tadasana
+  2: 'taichi',   // tai-chi
+  3: 'heart',    // heart-opening / arms-wide
+  4: 'seated',   // seated
+  5: 'warrior',  // warrior
+  6: 'tree',     // tree
 };
 
 /** True when a pose has instructor footage (unmapped poses fall back to the default style). */
