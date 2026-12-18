@@ -81,6 +81,9 @@ export default function PracticeScreen() {
   });
   const layerVars = { ...cssVars, '--scene-blend': media.sceneBlend } as React.CSSProperties;
 
+  // Live breaths: historical today + current running session
+  const displayBreaths = history.stats.todayBreaths + (isRunning ? totalBreaths : 0);
+
   return (
     <main className="min-h-dvh bg-[#05010a] text-white relative overflow-hidden" style={layerVars}>
       <OfflineIndicator />
@@ -144,7 +147,7 @@ export default function PracticeScreen() {
 
       <StatsHeader
         todayMinutes={history.stats.todayMinutes}
-        todayBreaths={history.stats.todayBreaths}
+        todayBreaths={displayBreaths}
         currentStreak={history.stats.currentStreak}
         onOpenTrends={history.openTrends}
         loaded={history.hasLoadedStats}
