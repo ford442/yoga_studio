@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useId } from 'react';
 import type { Program, ActiveProgramProgress } from '../types/program';
 import { DIFFICULTY_LABELS, PRACTICE_GOALS } from '../types/technique';
 import {
@@ -8,6 +8,7 @@ import {
   getProgramTotalSessions,
   isProgramComplete,
 } from '../data/programs';
+import { useModalFocus } from '../hooks/useModalFocus';
 
 interface ProgramSelectorProps {
   programs: Program[];
@@ -31,17 +32,7 @@ const ProgramSelector: React.FC<ProgramSelectorProps> = ({
   onReset,
 }) => {
   const titleId = useId();
-  const closeRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const dialogRef = useModalFocus<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -49,11 +40,13 @@ const ProgramSelector: React.FC<ProgramSelectorProps> = ({
     <div className="fixed inset-0 z-50 flex items-end justify-center pointer-events-auto">
       <button
         type="button"
+        tabIndex={-1}
         className="absolute inset-0 bg-black/65 backdrop-blur-sm"
         aria-label="Close program selector"
         onClick={onClose}
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -69,7 +62,6 @@ const ProgramSelector: React.FC<ProgramSelectorProps> = ({
             </h2>
           </div>
           <button
-            ref={closeRef}
             type="button"
             onClick={onClose}
             className="shrink-0 rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs tracking-widest hover:bg-white/18 transition-colors"

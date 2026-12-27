@@ -111,7 +111,7 @@ export default function SessionControls({
           onToggleFavorite={onToggleFavorite}
         />
 
-        <div className="flex gap-2">
+        <div className="flex gap-2" role="group" aria-label="Quick start">
           {[5, 10, 15].map((min) => (
             <button
               key={min}
@@ -125,6 +125,7 @@ export default function SessionControls({
 
         <div className="flex items-center gap-2">
           <button
+            data-primary-control
             onClick={onBeginPause}
             className="flex-1 py-4 text-base font-light tracking-widest bg-gradient-to-r from-cyan-500 to-purple-600 rounded-3xl hover:brightness-110 transition-all active:scale-95 shadow-2xl shadow-purple-500/30 text-white [text-shadow:0_1px_8px_rgba(0,0,0,0.9)]"
           >
@@ -136,7 +137,7 @@ export default function SessionControls({
           <button
             onClick={onToggleVoice}
             aria-pressed={voiceEnabled}
-            aria-label={voiceEnabled ? 'Voice guidance on' : 'Voice guidance off'}
+            aria-label="Voice guidance"
             className={`px-3 py-4 text-[10px] tracking-widest border rounded-3xl transition-all backdrop-blur-md [text-shadow:0_1px_6px_rgba(0,0,0,0.8)] ${
               voiceEnabled
                 ? 'bg-cyan-500/20 border-cyan-300/50 text-cyan-50 hover:bg-cyan-500/30'
@@ -144,10 +145,13 @@ export default function SessionControls({
             }`}
             title={voiceEnabled ? 'Voice guidance on' : 'Voice guidance off'}
           >
-            {voiceEnabled ? 'VOICE ON' : 'VOICE OFF'}
+            <span aria-hidden="true">{voiceEnabled ? '🔊' : '🔇'}</span> VOICE
           </button>
           <button
             onClick={onToggleSanskrit}
+            aria-pressed={useSanskrit}
+            // Keeps the visible "EN" / "सं" inside the accessible name.
+            aria-label={`${useSanskrit ? 'सं' : 'EN'} Sanskrit cues`}
             className={`px-4 py-4 text-xs font-light border rounded-3xl transition-all backdrop-blur-md [text-shadow:0_1px_6px_rgba(0,0,0,0.8)] ${useSanskrit ? 'bg-black/30 border-purple-300 text-purple-200' : 'bg-black/20 border-white/30 hover:bg-black/30 text-white/95'}`}
             title={useSanskrit ? 'Sanskrit mode' : 'English mode'}
           >
@@ -156,6 +160,8 @@ export default function SessionControls({
           {canUseInstructor && (
             <button
               onClick={onToggleInstructor}
+              aria-pressed={instructorEnabled}
+              aria-label="Instructor guide"
               className={`px-4 py-4 text-xl border rounded-3xl transition-all backdrop-blur-md [text-shadow:0_1px_6px_rgba(0,0,0,0.8)] ${
                 instructorEnabled
                   ? 'bg-cyan-500/25 border-cyan-300/60 text-cyan-100'

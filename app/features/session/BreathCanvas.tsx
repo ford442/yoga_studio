@@ -55,6 +55,8 @@ export default function BreathCanvas({
   return (
     <div
       className="layer-scene absolute inset-0"
+      // Decorative: the phase announcer and countdown carry the information.
+      aria-hidden="true"
       // Which layer draws the backdrop (e2e + diagnostics): gpu = composited on this canvas.
       data-media-plate={media?.ownership.plate ?? 'css'}
       data-media-video={media?.ownership.video ?? 'dom'}

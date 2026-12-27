@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { SESSION_MODES } from '../data/sessionModes';
 import type { DailyTrend, LegacyStatsBaseline, TechniqueTotal } from '../lib/sessionLedger';
+import { useModalFocus } from '../hooks/useModalFocus';
 
 interface TrendsSheetProps {
   open: boolean;
@@ -21,17 +22,7 @@ const intensityClass = (minutes: number): string => {
 };
 
 export default function TrendsSheet({ open, onClose, trends, techniqueTotals, legacyBaseline }: TrendsSheetProps) {
-  const closeRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    closeRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  const dialogRef = useModalFocus<HTMLElement>(open, onClose);
 
   if (!open) return null;
 
@@ -40,6 +31,7 @@ export default function TrendsSheet({ open, onClose, trends, techniqueTotals, le
       if (event.target === event.currentTarget) onClose();
     }}>
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="trends-title"
@@ -48,15 +40,16 @@ export default function TrendsSheet({ open, onClose, trends, techniqueTotals, le
         <div className="mb-6 flex items-center justify-between gap-4">
           <div>
             <h2 id="trends-title" className="text-2xl font-light">Practice trends</h2>
-            <p className="mt-1 text-xs text-white/50">Your last 28 days, in UTC</p>
+            <p className="mt-1 text-xs text-white/60">Your last 28 days, in UTC</p>
           </div>
-          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close practice trends" className="rounded-full border border-white/20 px-3 py-2 text-white/75 hover:bg-white/10">✕</button>
+          <button type="button" onClick={onClose} aria-label="Close practice trends" className="rounded-full border border-white/20 px-3 py-2 text-white/75 hover:bg-white/10">✕</button>
         </div>
 
-        <div aria-label="28 day practice activity" className="grid grid-cols-7 gap-2">
+        <div role="group" aria-label="28 day practice activity" className="grid grid-cols-7 gap-2">
           {trends.map((day) => (
             <div
               key={day.date}
+              role="img"
               data-date={day.date}
               title={`${day.date}: ${day.minutes} minutes`}
               aria-label={`${day.date}, ${day.minutes} minutes`}
@@ -64,14 +57,14 @@ export default function TrendsSheet({ open, onClose, trends, techniqueTotals, le
             />
           ))}
         </div>
-        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-white/50" aria-label="Activity intensity legend">
+        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-white/60" role="group" aria-label="Activity intensity legend">
           <span>None</span><span>&lt;5 min</span><span>5–9</span><span>10–14</span><span>15+ min</span>
         </div>
 
         <div className="mt-8">
           <h3 className="text-sm tracking-widest text-white/65">BY TECHNIQUE</h3>
           {techniqueTotals.length === 0 ? (
-            <p className="mt-3 text-sm text-white/45">Complete a practice to begin your breakdown.</p>
+            <p className="mt-3 text-sm text-white/60">Complete a practice to begin your breakdown.</p>
           ) : (
             <ul className="mt-3 space-y-2">
               {techniqueTotals.map((total) => {

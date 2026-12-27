@@ -104,7 +104,7 @@ const ParticleBurst: React.FC<ParticleBurstProps> = ({ phase, isRunning, color }
   );
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20">
+    <div className="pointer-events-none fixed inset-0 z-20" aria-hidden="true">
       {bursts.map((burst) => (
         <BurstLayer key={burst.id} burst={burst} onDone={removeBurst} />
       ))}

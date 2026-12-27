@@ -81,6 +81,12 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+/* One high-contrast ring for keyboard focus over the dark, busy backdrop. */
+:focus-visible {
+  outline: 2px solid #67e8f9;
+  outline-offset: 2px;
+}
+
 @keyframes mode-border-spin {
   to {
     transform: rotate(1turn);
@@ -210,12 +216,6 @@ body {
   animation: instructor-fade-in 320ms ease-out both;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .instructor-fade-in {
-    animation-duration: 80ms;
-  }
-}
-
 @keyframes onboarding-panel-enter {
   from {
     opacity: 0;
@@ -242,5 +242,29 @@ body {
 
   .mode-card-ripple {
     animation: none;
+  }
+}
+
+/*
+ * Reduced motion, catch-all. Covers Tailwind transition utilities (plate and
+ * underlay cross-fades) and any keyframe animation added later. Unlayered and
+ * !important so it beats utilities. The shader, confetti and particle bursts
+ * are JS-driven and also check the preference themselves.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+
+  .phase-burst-spark,
+  .phase-burst-settle {
+    display: none;
   }
 }

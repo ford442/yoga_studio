@@ -91,7 +91,9 @@ const ExportStats: React.FC<ExportStatsProps> = ({ todayMinutes, todayBreaths, c
       onClick={handleExport}
       className="px-8 py-3.5 text-sm font-light tracking-[3px] border border-white/30 hover:bg-white/10 rounded-3xl transition-all active:scale-95 flex items-center gap-2"
     >
-      📤 SHARE PRACTICE
+      <span>
+        <span aria-hidden="true">📤</span> SHARE PRACTICE
+      </span>
     </button>
   );
 };

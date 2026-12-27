@@ -10,7 +10,8 @@ interface VoiceSettings {
 const VOICE_SETTINGS_KEY = 'sacred-breath-voice';
 const DEFAULT_VOICE_SETTINGS: VoiceSettings = { enabled: false, useSanskrit: false };
 
-const PHASE_MESSAGES: Record<BreathPhase, { en: string; sanskrit: string }> = {
+/** Spoken phase cues, shared with the screen-reader announcer. */
+export const PHASE_MESSAGES: Record<BreathPhase, { en: string; sanskrit: string }> = {
   inhale: {
     en: "Inhale deeply through the nose",
     sanskrit: "Puraka — inhale"

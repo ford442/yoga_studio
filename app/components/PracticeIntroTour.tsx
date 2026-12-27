@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import type { TourStep } from '../data/onboarding';
 import { INTRO_TOUR_STEPS } from '../data/onboarding';
+import { useModalFocus } from '../hooks/useModalFocus';
 
 interface PracticeIntroTourProps {
   steps?: TourStep[];
@@ -35,22 +36,16 @@ const PracticeIntroTour: React.FC<PracticeIntroTourProps> = ({
     setIndex((i) => i + 1);
   }, [isLast, onComplete]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onSkip();
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        advance();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [advance, onSkip]);
+  // NEXT takes focus, so Enter / Space advance natively; a window-level handler
+  // would also advance when the focused button is Skip.
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useModalFocus<HTMLDivElement>(true, onSkip, nextRef);
 
   if (!step) return null;
 
   return (
     <div
+      ref={dialogRef}
       className="pointer-events-auto fixed inset-0 z-40 flex items-end justify-center p-4 pb-[calc(6rem+env(safe-area-inset-bottom))]"
       role="dialog"
       aria-modal="true"
@@ -59,6 +54,7 @@ const PracticeIntroTour: React.FC<PracticeIntroTourProps> = ({
     >
       <button
         type="button"
+        tabIndex={-1}
         className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
         aria-label="Skip intro tour"
         onClick={onSkip}
@@ -85,15 +81,19 @@ const PracticeIntroTour: React.FC<PracticeIntroTourProps> = ({
           />
         </div>
 
-        <h3 id="intro-tour-title" className="text-lg font-light text-white tracking-wide">
-          {step.title}
-        </h3>
-        <p id="intro-tour-body" className="mt-2 text-sm leading-relaxed text-white/72">
-          {step.body}
-        </p>
+        {/* Focus stays on NEXT between steps, so the new step is announced from here. */}
+        <div aria-live="polite" aria-atomic="true">
+          <h3 id="intro-tour-title" className="text-lg font-light text-white tracking-wide">
+            {step.title}
+          </h3>
+          <p id="intro-tour-body" className="mt-2 text-sm leading-relaxed text-white/72">
+            {step.body}
+          </p>
+        </div>
         <p className="mt-2 text-[11px] text-cyan-200/70 italic">{TARGET_HINTS[step.target]}</p>
 
         <button
+          ref={nextRef}
           type="button"
           onClick={advance}
           className="mt-5 w-full min-h-[48px] rounded-xl bg-white/12 border border-white/20 text-sm tracking-widest hover:bg-white/18 active:scale-[0.98] transition-all"

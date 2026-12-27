@@ -13,7 +13,7 @@ describe('practice trends UI', () => {
   it('opens from the accessible stats cluster', () => {
     const onOpenTrends = vi.fn();
     render(<StatsHeader todayMinutes={5} todayBreaths={18} currentStreak={3} onOpenTrends={onOpenTrends} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open practice trends' }));
+    fireEvent.click(screen.getByRole('button', { name: /Open practice trends/ }));
     expect(onOpenTrends).toHaveBeenCalledOnce();
   });
 
