@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useId } from 'react';
 import type { SessionMode } from '../types/sessionMode';
+import { useModalFocus } from '../hooks/useModalFocus';
 
 interface TechniqueScienceSheetProps {
   technique: SessionMode;
@@ -15,17 +16,7 @@ const TechniqueScienceSheet: React.FC<TechniqueScienceSheetProps> = ({
   onClose,
 }) => {
   const titleId = useId();
-  const closeRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const dialogRef = useModalFocus<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -35,11 +26,13 @@ const TechniqueScienceSheet: React.FC<TechniqueScienceSheetProps> = ({
     <div className="fixed inset-0 z-50 flex items-end justify-center pointer-events-auto">
       <button
         type="button"
+        tabIndex={-1}
         className="absolute inset-0 bg-black/65 backdrop-blur-sm"
         aria-label="Close science panel"
         onClick={onClose}
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -60,29 +53,28 @@ const TechniqueScienceSheet: React.FC<TechniqueScienceSheetProps> = ({
 
         <div className="mt-6 grid gap-3 text-[12px]">
           <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
-            <p className="text-white/45 uppercase tracking-wider text-[10px]">Tradition</p>
+            <p className="text-white/60 uppercase tracking-wider text-[10px]">Tradition</p>
             <p className="mt-1 text-white/75">{meta.tradition}</p>
           </div>
           {meta.bandhaFocus && (
             <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
-              <p className="text-white/45 uppercase tracking-wider text-[10px]">Bandha focus</p>
+              <p className="text-white/60 uppercase tracking-wider text-[10px]">Bandha focus</p>
               <p className="mt-1 text-white/75">{meta.bandhaFocus}</p>
             </div>
           )}
           {meta.drishtiCue && (
             <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
-              <p className="text-white/45 uppercase tracking-wider text-[10px]">Drishti</p>
+              <p className="text-white/60 uppercase tracking-wider text-[10px]">Drishti</p>
               <p className="mt-1 text-white/75">{meta.drishtiCue}</p>
             </div>
           )}
         </div>
 
-        <p className="mt-5 text-[11px] text-white/40 leading-relaxed">
+        <p className="mt-5 text-[11px] text-white/60 leading-relaxed">
           Traditional wisdom and contemporary research inform these summaries. This app is a practice companion, not medical advice.
         </p>
 
         <button
-          ref={closeRef}
           type="button"
           onClick={onClose}
           className="mt-5 w-full min-h-[48px] rounded-2xl bg-white/12 border border-white/18 text-sm tracking-widest hover:bg-white/18 transition-colors"

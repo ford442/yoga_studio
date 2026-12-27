@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import type { SessionMode } from '../types/sessionMode';
 import type { BreathSettings } from '../hooks/useBreathTimer';
 import type { PracticeGoal } from '../types/technique';
@@ -84,6 +84,7 @@ const TechniquesLibrary: React.FC<TechniquesLibraryProps> = ({
   const [scienceOpen, setScienceOpen] = useState(false);
   const [rippleModeId, setRippleModeId] = useState<string | null>(null);
   const [rippleToken, setRippleToken] = useState(0);
+  const browseRef = useRef<HTMLButtonElement>(null);
 
   const selectedMode = modes.find((mode) => mode.id === selectedModeId) ?? modes[0];
   const selectedAccent = selectedMode ? getModeAccent(selectedMode) : FALLBACK_ACCENTS[-1];
@@ -106,6 +107,8 @@ const TechniquesLibrary: React.FC<TechniquesLibraryProps> = ({
     setRippleToken((prev) => prev + 1);
     onSelect(mode);
     setLibraryExpanded(false);
+    // The chosen card unmounts with the library; keep the keyboard user here.
+    browseRef.current?.focus();
   };
 
   return (
@@ -126,7 +129,7 @@ const TechniquesLibrary: React.FC<TechniquesLibraryProps> = ({
                     ACTIVE TECHNIQUE
                   </p>
                   <div className="mt-1 flex items-center gap-2">
-                    <span className="text-2xl leading-none">{selectedMode.emoji}</span>
+                    <span className="text-2xl leading-none" aria-hidden="true">{selectedMode.emoji}</span>
                     <div className="min-w-0">
                       <h2 className="text-lg leading-tight font-light text-white truncate [text-shadow:0_1px_8px_rgba(0,0,0,0.9)]">
                         {selectedMode.technique.commonName}
@@ -162,11 +165,13 @@ const TechniquesLibrary: React.FC<TechniquesLibraryProps> = ({
                 <button
                   type="button"
                   onClick={() => setScienceOpen(true)}
+                  aria-haspopup="dialog"
                   className="min-h-8 px-3 rounded-lg border border-white/15 bg-white/10 text-[10px] tracking-wider hover:bg-white/16 active:scale-95 transition-all"
                 >
-                  SCIENCE ℹ️
+                  SCIENCE <span aria-hidden="true">ℹ️</span>
                 </button>
                 <button
+                  ref={browseRef}
                   type="button"
                   onClick={() => setLibraryExpanded((v) => !v)}
                   className="min-h-8 px-3 rounded-lg border border-white/15 bg-white/10 text-[10px] tracking-wider hover:bg-white/16 active:scale-95 transition-all"
@@ -190,7 +195,7 @@ const TechniquesLibrary: React.FC<TechniquesLibraryProps> = ({
 
             <div
               className="flex gap-1.5 overflow-x-auto pb-2 scrollbar-hide snap-x snap-mandatory mb-2"
-              role="tablist"
+              role="group"
               aria-label="Filter by practice goal"
             >
               {PRACTICE_GOALS.map((goal) => {
@@ -199,8 +204,7 @@ const TechniquesLibrary: React.FC<TechniquesLibraryProps> = ({
                   <button
                     key={goal.id}
                     type="button"
-                    role="tab"
-                    aria-selected={active}
+                    aria-pressed={active}
                     onClick={() => setGoalFilter(goal.id)}
                     className={`snap-start shrink-0 min-h-9 px-3 rounded-full border text-[10px] tracking-wider transition-all active:scale-95 ${
                       active
@@ -208,7 +212,7 @@ const TechniquesLibrary: React.FC<TechniquesLibraryProps> = ({
                         : 'bg-black/20 border-white/12 text-white/65 hover:bg-black/30'
                     }`}
                   >
-                    {goal.emoji} {goal.label.toUpperCase()}
+                    <span aria-hidden="true">{goal.emoji}</span> {goal.label.toUpperCase()}
                   </button>
                 );
               })}
@@ -250,7 +254,7 @@ const TechniquesLibrary: React.FC<TechniquesLibraryProps> = ({
                     )}
                     <span className="absolute inset-x-0 top-0 h-1 bg-[var(--mode-accent)]" />
                     <span className="flex w-full items-start justify-between gap-1">
-                      <span className="text-2xl leading-none">{mode.emoji}</span>
+                      <span className="text-2xl leading-none" aria-hidden="true">{mode.emoji}</span>
                       <span className="flex flex-col items-end gap-0.5">
                         {isRecommended && goalFilter === 'all' && (
                           <span className="text-[8px] uppercase tracking-wider text-emerald-300/90 bg-emerald-500/15 px-1.5 py-0.5 rounded-full">
@@ -258,11 +262,11 @@ const TechniquesLibrary: React.FC<TechniquesLibraryProps> = ({
                           </span>
                         )}
                         {isActive ? (
-                          <span className="grid h-5 w-5 place-items-center rounded-full bg-[var(--mode-accent)] text-[10px] text-white">
+                          <span aria-hidden="true" className="grid h-5 w-5 place-items-center rounded-full bg-[var(--mode-accent)] text-[10px] text-white">
                             ✓
                           </span>
                         ) : isFavorite ? (
-                          <span className="text-xs text-white/65">★</span>
+                          <span className="text-xs text-white/65" role="img" aria-label="Favorite">★</span>
                         ) : null}
                       </span>
                     </span>
@@ -312,7 +316,8 @@ const TechniquesLibrary: React.FC<TechniquesLibraryProps> = ({
                 type="button"
                 onClick={() => onToggleFavorite(selectedMode.id)}
                 className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 border border-white/12 active:scale-90 text-sm"
-                aria-label={selectedIsFavorite ? 'Unfavorite technique' : 'Favorite technique'}
+                aria-label="Favorite technique"
+                aria-pressed={selectedIsFavorite}
               >
                 {selectedIsFavorite ? '★' : '☆'}
               </button>
@@ -323,7 +328,7 @@ const TechniquesLibrary: React.FC<TechniquesLibraryProps> = ({
               {selectedMode.technique.recommendedMinutes.map((m) => `${m} min`).join(' · ')}
             </p>
 
-            <div className="mt-3 grid grid-cols-4 gap-1.5">
+            <div className="mt-3 grid grid-cols-4 gap-1.5" role="group" aria-label="Start this technique">
               {(['free', 5, 10, 15] as const).map((duration) => (
                 <button
                   key={duration}

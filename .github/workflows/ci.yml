@@ -50,6 +50,33 @@ jobs:
       - name: Browser smoke tests
         run: npm run test:e2e
 
+  # Its own job so the accessibility gate reports even when an earlier step of
+  # build-and-test fails. (build-and-test also runs this spec via test:e2e.)
+  accessibility:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build static export
+        run: npm run build
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: axe, keyboard, announcer and reduced-motion tests
+        run: npx playwright test e2e/accessibility.spec.ts
+
   # The native kernels. Separate job so it runs in parallel with the app build and
   # can pin the toolchain: the committed chores.wasm is only byte-reproducible with
   # the same clang major (and `-flto --strip-all` output is not guaranteed stable

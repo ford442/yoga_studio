@@ -78,6 +78,7 @@ app/
 │   │   ├── BreathCanvas.tsx      # Pointer-driven ripple/mouse uniforms + ShaderCanvas
 │   │   ├── StatsHeader.tsx       # Top bar: title + today's minutes/breaths/streak + export
 │   │   ├── PhaseDisplay.tsx      # Phase label + countdown + progress ring + avatar
+│   │   ├── PhaseAnnouncer.tsx    # Screen-reader live region for phase changes (silent while voice guidance is on)
 │   │   └── SessionControls.tsx   # Bottom bar: resume/program/mode-switcher/quick-start/begin-pause
 │   ├── settings/
 │   │   └── SettingsDrawer.tsx    # ⚙️ drawer: environment, instructor guide, renderer, phase sliders
@@ -110,6 +111,8 @@ app/
     ├── useSessionStats.ts        # IndexedDB-backed practice history (async hydrate; minutes, breaths, streak, import/export)
     ├── useRippleAudio.ts         # Interactive ripple sound on canvas pointer move
     ├── useLastSession.ts         # Persists/restores the last-practiced mode+duration
+    ├── useModalFocus.ts          # Every modal dialog: initial focus, Tab trap, Escape, focus return
+    ├── useFocusRescue.ts         # Sends focus to BEGIN/PAUSE when the focused control removes itself
     ├── usePracticeSession.ts     # Technique selection, favorites, start/pause/program handlers
     ├── useSessionCompletion.ts   # Completion detection, completion-overlay state, next-step logic
     ├── useVisualComposition.ts   # Feeds composeVisualMix (app/lib/visualComposition.ts): layer opacities/blend/video mode
@@ -365,6 +368,17 @@ There is no standalone preset picker anymore — each technique in `app/data/tec
 
 - Short sine burst (80–300 Hz) triggered by canvas pointer movement
 - Rate-limited to once per 100 ms
+
+---
+
+## Accessibility
+
+- **Dialogs** use `useModalFocus(open, onClose)` on the `role="dialog"` element; don't hand-roll Escape or focus listeners. A full-screen backdrop button takes `tabIndex={-1}`.
+- **Controls:** icon-only buttons need an `aria-label`; toggles need `aria-pressed` and a label that does not change with state. Visible text must appear in the accessible name (axe `label-content-name-mismatch`).
+- **Decorative** canvas, SVG, particles and instructor video are `aria-hidden`; never put `aria-hidden` around something focusable.
+- **Phase narration** comes from `PhaseAnnouncer`, sharing `PHASE_MESSAGES` with `useVoiceGuidance`. The visible countdown is not a live region.
+- **Motion:** `globals.css` flattens CSS animations/transitions under `prefers-reduced-motion`; JS-driven effects must check it themselves.
+- `e2e/accessibility.spec.ts` (its own CI job) fails on serious or critical axe violations. Screen readers are not automated: check announcements by ear after changing them.
 
 ---
 

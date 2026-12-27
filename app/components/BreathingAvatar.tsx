@@ -101,6 +101,7 @@ const BreathingAvatar: React.FC<BreathingAvatarProps> = ({
   return (
     <svg
       viewBox="0 0 100 100"
+      aria-hidden="true"
       className="w-full h-full text-white/90 drop-shadow-[0_0_12px_rgba(147,51,234,0.3)]"
     >
       {/* Lotus seat base */}

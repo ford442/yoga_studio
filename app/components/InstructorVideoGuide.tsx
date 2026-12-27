@@ -132,6 +132,15 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
   const [loadError, setLoadError] = useState(false);
   // Collapsed PiP unmounts its <video> elements, so it stops decoding too.
   const [collapsed, setCollapsed] = useState(false);
+  // Collapsing remounts the toggle button, so focus has to be handed to the new one.
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const refocusToggleRef = useRef(false);
+
+  useEffect(() => {
+    if (!refocusToggleRef.current) return;
+    refocusToggleRef.current = false;
+    toggleRef.current?.focus();
+  }, [collapsed]);
 
   const dragOriginRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
 
@@ -414,9 +423,13 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
 
   const toggleButton = (
     <button
+      ref={toggleRef}
       type="button"
       onPointerDown={(e) => e.stopPropagation()}
-      onClick={() => setCollapsed((c) => !c)}
+      onClick={(e) => {
+        refocusToggleRef.current = document.activeElement === e.currentTarget;
+        setCollapsed((c) => !c);
+      }}
       aria-expanded={!collapsed}
       aria-label={collapsed ? 'Show instructor guide' : 'Hide instructor guide'}
       className="pointer-events-auto rounded-full border border-white/20 bg-black/50 px-2 py-0.5 text-[9px] tracking-widest text-white/70 backdrop-blur-sm hover:bg-black/70"
@@ -439,10 +452,11 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
       onPointerCancel={onPointerUp}
     >
       <div className={`relative ${PIP_ASPECT} overflow-hidden rounded-2xl border border-white/25 bg-black/40 shadow-lg shadow-black/50 backdrop-blur-sm`}>
-        {stack}
+        {/* Decorative, so hidden from assistive tech. The toggle stays outside: it is a real control. */}
+        <div aria-hidden="true">{stack}</div>
         <div className="absolute right-1 top-1">{toggleButton}</div>
       </div>
-      <p className="mt-1 text-center text-[8px] tracking-widest text-white/50 pointer-events-none">
+      <p aria-hidden="true" className="mt-1 text-center text-[8px] tracking-widest text-white/50 pointer-events-none">
         GUIDE
       </p>
     </div>

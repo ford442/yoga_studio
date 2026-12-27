@@ -45,7 +45,7 @@ export default function PhaseDisplay({
       </div>
 
       <div className="relative w-64 h-64 mt-6" data-tour="ring">
-        <svg className="w-64 h-64 -rotate-90" viewBox="0 0 100 100">
+        <svg className="w-64 h-64 -rotate-90" viewBox="0 0 100 100" aria-hidden="true">
           <circle cx="50" cy="50" r="45" fill="none" stroke="#1a0f2e" strokeWidth="8" />
           <circle
             cx="50" cy="50" r="45"

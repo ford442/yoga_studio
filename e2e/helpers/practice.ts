@@ -13,7 +13,8 @@ export async function dismissOnboarding(page: Page) {
     .then(() => true, () => false);
   if (!appeared) return;
 
-  await skipOnboarding.click({ force: true });
+  // Keyboard activation: a pointer click can miss the small link while it slides in.
+  await skipOnboarding.press('Enter');
   await page.clock.fastForward(16);
   await welcome.waitFor({ state: 'detached' });
 }

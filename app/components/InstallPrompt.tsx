@@ -49,7 +49,7 @@ const InstallPrompt: React.FC = () => {
       onClick={handleInstall}
       className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-6 py-3.5 bg-gradient-to-r from-purple-600 to-cyan-600 text-white text-sm font-light tracking-widest rounded-3xl shadow-2xl shadow-purple-500/40 hover:brightness-110 active:scale-95 transition-all"
     >
-      <span>📲</span>
+      <span aria-hidden="true">📲</span>
       <span>INSTALL APP</span>
     </button>
   );

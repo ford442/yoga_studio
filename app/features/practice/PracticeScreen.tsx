@@ -14,6 +14,7 @@ import TrendsSheet from '../../components/TrendsSheet';
 import BreathCanvas from '../session/BreathCanvas';
 import StatsHeader from '../session/StatsHeader';
 import PhaseDisplay from '../session/PhaseDisplay';
+import PhaseAnnouncer from '../session/PhaseAnnouncer';
 import SessionControls from '../session/SessionControls';
 import SettingsDrawer from '../settings/SettingsDrawer';
 import PracticeShell from './PracticeShell';
@@ -21,6 +22,7 @@ import { usePractice } from './PracticeProvider';
 import { useSession } from '../session/SessionProvider';
 import { useVisualComposition } from '../../hooks/useVisualComposition';
 import { useMediaCompositor } from '../../hooks/useMediaCompositor';
+import { useFocusRescue } from '../../hooks/useFocusRescue';
 
 const CHAKRA_LABELS = ['inhale', 'hold1', 'exhale', 'hold2'];
 const BURST_COLORS: Record<string, string> = {
@@ -57,6 +59,9 @@ export default function PracticeScreen() {
     settings: settingsUi,
   } = usePractice();
 
+  useFocusRescue('[data-primary-control]');
+
+  const voiceSpeaking = voice.settings.enabled && typeof window !== 'undefined' && 'speechSynthesis' in window;
   const chakraPhase = CHAKRA_LABELS.indexOf(currentPhase);
   // Settings "lighter visuals", OS prefers-reduced-motion or battery saver.
   const lighterVisuals = renderer.isPerformanceForced;
@@ -161,6 +166,14 @@ export default function PracticeScreen() {
         legacyBaseline={history.ledger.legacyBaseline}
       />
 
+      <PhaseAnnouncer
+        isRunning={isRunning}
+        currentPhase={currentPhase}
+        phaseSeconds={settings[currentPhase]}
+        useSanskrit={voice.settings.useSanskrit}
+        voiceSpeaking={voiceSpeaking}
+      />
+
       <PhaseDisplay
         currentPhase={currentPhase}
         breathPhase={breathPhase}
@@ -225,6 +238,7 @@ export default function PracticeScreen() {
           nextStepReason={completion.completionMeta?.isFirstSession ? completion.nextStepSuggestion.reason : undefined}
           onTryNext={completion.completionMeta?.isFirstSession ? completion.handleTryNextMode : undefined}
           onClose={completion.handleCompletionClose}
+          reducedMotion={renderer.isPerformanceForced}
           nextProgramSession={completion.nextProgramSession ?? undefined}
         />
       )}
