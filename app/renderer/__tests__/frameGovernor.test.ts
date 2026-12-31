@@ -3,12 +3,15 @@ import {
   COOLDOWN_MS,
   DOWN_P75_MS,
   GPU_DOWN_P75_MS,
+  GPU_UP_P75_MS,
+  LOAD_GRACE_MS,
   SAMPLE_WINDOW_MS,
   UP_HOLD_MS,
   UP_P75_MS,
   createFrameGovernor,
   percentile,
   parseGovernorTier,
+  type FrameGovernor,
   type GovernorTierInput,
 } from '../frameGovernor';
 
@@ -17,6 +20,30 @@ const highBase: GovernorTierInput = {
   qualityPreset: 1,
   overlayEnabled: true,
 };
+
+const VSYNC_60HZ_MS = 1000 / 60;
+
+/** Run frames of `frameMs` for `durationMs`; returns how often the video verdict flipped. */
+function runFrames(
+  g: FrameGovernor,
+  clock: { now: number },
+  durationMs: number,
+  frameMs: number | (() => number),
+  gpuMs?: number,
+): number {
+  const end = clock.now + durationMs;
+  let flips = 0;
+  let video = g.getSnapshot().instructorVideoEnabled;
+  while (clock.now < end) {
+    const dt = typeof frameMs === 'number' ? frameMs : frameMs();
+    clock.now += dt;
+    if (gpuMs !== undefined) g.noteGpuPass(clock.now, gpuMs);
+    const next = g.noteFrame(clock.now, dt).instructorVideoEnabled;
+    if (next !== video) flips += 1;
+    video = next;
+  }
+  return flips;
+}
 
 describe('percentile', () => {
   it('returns nearest-rank p75', () => {
@@ -53,7 +80,7 @@ describe('createFrameGovernor', () => {
     const g = createFrameGovernor({ base: highBase });
     let now = 1000;
     // Slow JS frames with no GPU signal: video decode / GC / chores, not the shader.
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < LOAD_GRACE_MS / 30 + 40; i++) {
       now += 30;
       g.noteFrame(now, 30);
     }
@@ -69,7 +96,7 @@ describe('createFrameGovernor', () => {
   it('steps resolution down when the GPU pass is over budget', () => {
     const g = createFrameGovernor({ base: highBase });
     let now = 1000;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < LOAD_GRACE_MS / 16 + 40; i++) {
       now += 16;
       g.noteGpuPass(now, GPU_DOWN_P75_MS + 6);
       g.noteFrame(now, 16);
@@ -172,7 +199,7 @@ describe('createFrameGovernor', () => {
     });
 
     let now = COOLDOWN_MS + 100;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < LOAD_GRACE_MS / 30 + 40; i++) {
       now += 30;
       g.noteGpuPass(now, GPU_DOWN_P75_MS + 6);
       g.noteFrame(now, 30);
@@ -215,6 +242,61 @@ describe('createFrameGovernor', () => {
   });
 });
 
+describe('60 Hz recovery', () => {
+  it('ignores a load spike shorter than the grace period', () => {
+    const g = createFrameGovernor({ base: highBase });
+    const clock = { now: 5000 };
+    runFrames(g, clock, LOAD_GRACE_MS - 100, 80);
+    runFrames(g, clock, 5000, VSYNC_60HZ_MS);
+    expect(g.getSnapshot().stepDownCount).toBe(0);
+  });
+
+  it('brings the instructor video back once frames settle at the vsync interval', () => {
+    const g = createFrameGovernor({ base: highBase });
+    const clock = { now: 0 };
+    runFrames(g, clock, 8000, 40);
+    expect(g.getSnapshot().instructorVideoEnabled).toBe(false);
+
+    runFrames(g, clock, UP_HOLD_MS + SAMPLE_WINDOW_MS + COOLDOWN_MS, VSYNC_60HZ_MS);
+    expect(g.getSnapshot().instructorVideoEnabled).toBe(true);
+
+    runFrames(g, clock, 60_000, VSYNC_60HZ_MS);
+    expect(g.getSnapshot()).toMatchObject({ choresPaused: false, overlayEnabled: true, resolutionScale: 1 });
+  });
+
+  it('restores shed page work while the GPU is within budget but without headroom', () => {
+    const g = createFrameGovernor({ base: highBase });
+    const clock = { now: 0 };
+    const gpuMs = (GPU_UP_P75_MS + GPU_DOWN_P75_MS) / 2;
+    runFrames(g, clock, 6500, 40, gpuMs);
+    expect(g.getSnapshot().instructorVideoEnabled).toBe(false);
+
+    runFrames(g, clock, 40_000, VSYNC_60HZ_MS, gpuMs);
+    expect(g.getSnapshot()).toMatchObject({ instructorVideoEnabled: true, choresPaused: false });
+    // GPU layers still wait for real GPU headroom.
+    expect(g.getSnapshot().overlayEnabled).toBe(false);
+  });
+
+  it('keeps the video off under sustained 33 ms frames', () => {
+    const g = createFrameGovernor({ base: highBase });
+    const clock = { now: 0 };
+    runFrames(g, clock, 10_000, 33.3);
+    expect(g.getSnapshot().instructorVideoEnabled).toBe(false);
+    expect(runFrames(g, clock, 120_000, 33.3)).toBe(0);
+  });
+
+  it('backs off instead of flapping when the video itself is what overloads the page', () => {
+    const g = createFrameGovernor({ base: highBase });
+    const clock = { now: 0 };
+    // Smooth without the video, 33 ms with it.
+    const load = () => (g.getSnapshot().instructorVideoEnabled ? 33.3 : VSYNC_60HZ_MS);
+    const flips = runFrames(g, clock, 10 * 60_000, load);
+    // A fixed 10 s hold would flip about 90 times in 10 minutes.
+    expect(flips).toBeGreaterThan(2);
+    expect(flips).toBeLessThanOrEqual(16);
+  });
+});
+
 describe('parseGovernorTier', () => {
   it('accepts a valid persisted blob', () => {
     expect(parseGovernorTier({ resolutionScale: 0.85, qualityPreset: 0, overlayEnabled: false })).toEqual({
@@ -232,6 +314,8 @@ describe('parseGovernorTier', () => {
 describe('constants', () => {
   it('keeps hysteresis gap between down and up thresholds', () => {
     expect(DOWN_P75_MS).toBeGreaterThan(UP_P75_MS);
+    // Recovery must be reachable at vsync on a 60 Hz display.
+    expect(UP_P75_MS).toBeGreaterThan(VSYNC_60HZ_MS);
     expect(UP_HOLD_MS).toBeGreaterThan(SAMPLE_WINDOW_MS);
   });
 });
