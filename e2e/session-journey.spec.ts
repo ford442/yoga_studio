@@ -8,6 +8,12 @@ test.describe('session journey', () => {
     // Advance via fastForward so each jump fires at most one due rAF tick
     // (runFor is too slow against a continuous breath rAF loop). The clock is
     // left ticking here so the instructor <video> below can actually load.
+    // Start with the instructor off (it is on by default): this journey switches it
+    // on mid-session, and a video decoding from page load can outlast the first
+    // 1s phase before the test reads it.
+    await page.addInitScript(() => {
+      localStorage.setItem('sacred-breath-instructor', JSON.stringify({ enabled: false }));
+    });
     await openPractice(page, '2026-07-22T12:00:00.000Z');
     await setPhaseLengths(page, 1);
 
