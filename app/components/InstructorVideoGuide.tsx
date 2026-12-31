@@ -12,6 +12,7 @@ import {
   clamp,
   computePlaybackRate,
   computeStartTime,
+  needsFastForward,
 } from '../lib/instructorSync';
 import type { BreathPhase, PhaseSnapshot } from '../hooks/useBreathTimer';
 import type {
@@ -244,6 +245,10 @@ const InstructorVideoGuide: React.FC<InstructorVideoGuideProps> = ({
             if ('seekTo' in action) {
               v.loop = false;
               try { v.currentTime = action.seekTo; } catch { /* seeking guard */ }
+              // A paused clip that only ever seeks falls behind again and never starts.
+              if (v.paused && !needsFastForward(st.phaseDurationSec, clip.duration)) {
+                v.play().catch(() => {});
+              }
             } else {
               v.loop = action.loop === true;
               if (Math.abs(v.playbackRate - action.rate) > RATE_APPLY_EPS) {
