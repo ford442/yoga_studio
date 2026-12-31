@@ -143,5 +143,24 @@ describe('InstructorVideoGuide', () => {
       rafCallbacks.splice(0).forEach((cb) => cb(0));
       expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
     });
+
+    it('starts a paused clip that has to seek to catch up', () => {
+      const { container } = render(
+        <InstructorVideoGuide
+          {...props}
+          isRunning
+          getPhaseSnapshot={() => ({ phaseElapsedSec: 2, phaseDurationSec: 4 }) as never}
+        />,
+      );
+      const video = container.querySelector('video') as HTMLVideoElement;
+      mockPlayable(video, true); // never started
+      video.currentTime = 0; // far enough behind to need a seek
+      vi.mocked(HTMLMediaElement.prototype.play).mockClear();
+
+      rafCallbacks.splice(0).forEach((cb) => cb(0));
+
+      expect(video.currentTime).toBeGreaterThan(0);
+      expect(vi.mocked(HTMLMediaElement.prototype.play).mock.contexts).toContain(video);
+    });
   });
 });
