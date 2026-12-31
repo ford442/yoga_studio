@@ -3,8 +3,12 @@ export const RESOLUTION_SCALES = [1, 0.85, 0.7, 0.6] as const;
 
 /** Step down when rolling p75 CPU frame time exceeds this (≈42fps). */
 export const DOWN_P75_MS = 24;
-/** Step up only when rolling p75 CPU frame time stays under this (≈83fps headroom). */
-export const UP_P75_MS = 12;
+/**
+ * Step up only when rolling p75 CPU frame time stays under this (≈50fps). Must
+ * sit above the 16.7ms vsync interval: rAF deltas never drop below it on a
+ * 60Hz display, however idle the page is, so a lower line means no recovery.
+ */
+export const UP_P75_MS = 20;
 /**
  * GPU pass budget. A scene pass past this is genuinely GPU-bound even when
  * rAF still looks healthy — that gap is how "lost smooth framerate" happens.
@@ -18,6 +22,10 @@ export const SAMPLE_WINDOW_MS = 2000;
 export const UP_HOLD_MS = 10_000;
 /** Ignore the first frames after a tier change so resize cost doesn't cascade. */
 export const COOLDOWN_MS = 1500;
+/** Discard samples this long after the first drawn frame: load/compile spikes aren't steady state. */
+export const LOAD_GRACE_MS = 2000;
+/** Longest hold between step-up attempts once restored work keeps proving too expensive. */
+export const MAX_UP_HOLD_MS = 160_000;
 
 export type ResolutionScale = (typeof RESOLUTION_SCALES)[number];
 
@@ -213,6 +221,12 @@ export function createFrameGovernor(options: FrameGovernorOptions): FrameGoverno
   const gpuSamples: { t: number; dt: number }[] = [];
   let cooldownUntil = 0;
   let goodSince: number | null = null;
+  let graceUntil: number | null = null;
+  // At vsync the frame delta hides how much headroom is left, so a step-up is a
+  // probe. One that is undone right away doubles the wait before the next, or
+  // the instructor video would flap on and off under sustained load.
+  let upHoldMs = UP_HOLD_MS;
+  let lastStepUpAt: number | null = null;
   let lastP75: number | null = null;
   let lastGpuP75: number | null = null;
   let lastChoreMs: number | null = null;
@@ -346,6 +360,8 @@ export function createFrameGovernor(options: FrameGovernorOptions): FrameGoverno
     return moved;
   };
 
+  const reliefActive = (): boolean => !relief.instructorVideoEnabled || relief.choresPaused;
+
   /** Reverse of both ladders: restore page work first, then layers, then pixels. */
   const stepUp = (): boolean => {
     if (!relief.instructorVideoEnabled) {
@@ -393,8 +409,7 @@ export function createFrameGovernor(options: FrameGovernorOptions): FrameGoverno
   };
 
   const upAvailable = (): boolean =>
-    !relief.instructorVideoEnabled ||
-    relief.choresPaused ||
+    reliefActive() ||
     (!tier.overlayEnabled && base.overlayEnabled) ||
     (!tier.videoSampleEnabled && base.videoSampleEnabled) ||
     tier.qualityPreset < base.qualityPreset ||
@@ -440,6 +455,13 @@ export function createFrameGovernor(options: FrameGovernorOptions): FrameGoverno
     noteFrame(nowMs, deltaMs) {
       // Clamp absurd deltas (tab resume, debugger) so they don't force an instant step-down.
       const dt = Math.min(Math.max(deltaMs, 0), 100);
+      if (!paused) {
+        graceUntil ??= nowMs + LOAD_GRACE_MS;
+        if (nowMs < graceUntil) {
+          gpuSamples.length = 0;
+          return { ...snapshot(), changed: false };
+        }
+      }
       if (!paused && dt > 0) {
         samples.push({ t: nowMs, dt });
         pruneWindow(samples, nowMs);
@@ -468,17 +490,28 @@ export function createFrameGovernor(options: FrameGovernorOptions): FrameGoverno
           goodSince = null;
           if (stepDown(signal)) {
             changed = true;
+            if (lastStepUpAt !== null && nowMs - lastStepUpAt < UP_HOLD_MS) {
+              upHoldMs = Math.min(upHoldMs * 2, MAX_UP_HOLD_MS);
+            }
+            lastStepUpAt = null;
             samples.length = 0;
             gpuSamples.length = 0;
             cooldownUntil = nowMs + COOLDOWN_MS;
           }
         } else {
           bound = null;
-          const gpuCalm = lastGpuP75 == null || lastGpuP75 < GPU_UP_P75_MS;
+          // Page work was shed for the CPU signal, so getting it back only needs
+          // the GPU within budget (we are not over it here), not GPU headroom.
+          const gpuCalm = reliefActive() || lastGpuP75 == null || lastGpuP75 < GPU_UP_P75_MS;
+          // Everything restored and it stuck: forget earlier failed attempts.
+          if (!upAvailable() && (lastStepUpAt === null || nowMs - lastStepUpAt >= UP_HOLD_MS)) {
+            upHoldMs = UP_HOLD_MS;
+          }
           if (lastP75 < UP_P75_MS && gpuCalm && upAvailable()) {
             if (goodSince === null) goodSince = nowMs;
-            if (nowMs - goodSince >= UP_HOLD_MS && stepUp()) {
+            if (nowMs - goodSince >= upHoldMs && stepUp()) {
               changed = true;
+              lastStepUpAt = nowMs;
               goodSince = null;
               samples.length = 0;
               gpuSamples.length = 0;
