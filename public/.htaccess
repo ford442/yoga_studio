@@ -1,0 +1,14 @@
+# Shipped with the static export (public/ -> out/ -> server).
+# Merges with the host's own config; it does not replace server-wide headers.
+
+# Never expose a directory listing, and serve the app at the directory URL.
+Options -Indexes
+DirectoryIndex index.html
+
+# Defense in depth: internal notes/scripts/archives must never be served,
+# even if one is uploaded by mistake. (.wgsl shaders ARE runtime assets.)
+<IfModule mod_authz_core.c>
+  <FilesMatch "\.(md|py|sh|zip|log|env)$">
+    Require all denied
+  </FilesMatch>
+</IfModule>

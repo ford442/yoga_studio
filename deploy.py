@@ -55,6 +55,26 @@ def run_full_rebuild() -> None:
         sys.exit(result.returncode)
 
 
+# Internal material that must never reach a public web root. The export in out/ is
+# the only thing deployed; anything below means a stray file leaked into it.
+FORBIDDEN_DIRS = {".git", "node_modules", "__pycache__", "docs", "agents", "archive",
+                  "native", "scripts", "e2e", "coverage"}
+FORBIDDEN_SUFFIXES = {".md", ".py", ".sh", ".zip", ".log", ".env", ".pem"}
+
+
+def find_forbidden(build_path: Path) -> list[str]:
+    """Return build-relative paths that must not be published."""
+    bad = []
+    for file in sorted(build_path.rglob("*")):
+        if file.is_dir():
+            continue
+        rel = file.relative_to(build_path)
+        if any(p in FORBIDDEN_DIRS for p in rel.parts[:-1]) or file.suffix.lower() in FORBIDDEN_SUFFIXES \
+                or file.name.startswith(".env"):
+            bad.append(str(rel).replace("\\", "/"))
+    return bad
+
+
 def build_zip(build_path: Path) -> bytes:
     """Zip every file under build_path into an in-memory archive (no size-skip)."""
     buf = io.BytesIO()
@@ -82,6 +102,14 @@ def deploy_bundle(build_path: Path) -> bool:
     headers = {}
     if DEPLOY_TOKEN:
         headers["X-Deploy-Token"] = DEPLOY_TOKEN
+
+    forbidden = find_forbidden(build_path)
+    if forbidden:
+        print(f"ERROR: {BUILD_DIR}/ contains internal files that must not be published:")
+        for rel in forbidden:
+            print(f"    - {rel}")
+        print("Remove them from public/ (or the build) and rebuild; refusing to deploy.")
+        return False
 
     print("Building zip archive of the complete export...")
     zip_bytes = build_zip(build_path)

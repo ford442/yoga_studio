@@ -76,7 +76,13 @@ export function useInstructorVideo() {
     let cancelled = false;
     const probe = async () => {
       try {
-        const response = await fetch(resolveAssetUrl(INSTRUCTOR_PROBE_CLIP), { method: 'HEAD' });
+        const url = resolveAssetUrl(INSTRUCTOR_PROBE_CLIP);
+        let response = await fetch(url, { method: 'HEAD' });
+        if (!response.ok) {
+          // Many static hosts answer HEAD with 403/405/501 even when the file exists;
+          // retry with a 1-byte ranged GET before concluding the clip is missing.
+          response = await fetch(url, { headers: { Range: 'bytes=0-0' } });
+        }
         if (!cancelled) {
           setIsAvailable(response.ok);
           setAvailabilityChecked(true);

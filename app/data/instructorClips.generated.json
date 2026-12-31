@@ -6,6 +6,13 @@
     "height": 720,
     "hasAudio": true
   },
+  "heart_opening": {
+    "name": "heart_opening",
+    "duration": 6.042,
+    "width": 1280,
+    "height": 704,
+    "hasAudio": true
+  },
   "lower_arms": {
     "name": "lower_arms",
     "duration": 6.042,
@@ -18,6 +25,34 @@
     "duration": 6.042,
     "width": 1280,
     "height": 720,
+    "hasAudio": true
+  },
+  "seated_exhale": {
+    "name": "seated_exhale",
+    "duration": 6.042,
+    "width": 1280,
+    "height": 704,
+    "hasAudio": true
+  },
+  "seated_hold_down": {
+    "name": "seated_hold_down",
+    "duration": 6.042,
+    "width": 1280,
+    "height": 704,
+    "hasAudio": true
+  },
+  "seated_hold_up": {
+    "name": "seated_hold_up",
+    "duration": 6.042,
+    "width": 1280,
+    "height": 704,
+    "hasAudio": true
+  },
+  "seated_inhale": {
+    "name": "seated_inhale",
+    "duration": 6.042,
+    "width": 1280,
+    "height": 704,
     "hasAudio": true
   },
   "still_arms_down": {
@@ -34,60 +69,25 @@
     "height": 720,
     "hasAudio": true
   },
-  "seated_inhale": {
-    "name": "seated_inhale",
-    "duration": 6.0,
+  "taichi": {
+    "name": "taichi",
+    "duration": 6.042,
     "width": 1280,
-    "height": 720,
-    "hasAudio": false
-  },
-  "seated_hold_up": {
-    "name": "seated_hold_up",
-    "duration": 6.0,
-    "width": 1280,
-    "height": 720,
-    "hasAudio": false
-  },
-  "seated_exhale": {
-    "name": "seated_exhale",
-    "duration": 6.0,
-    "width": 1280,
-    "height": 720,
-    "hasAudio": false
-  },
-  "seated_hold_down": {
-    "name": "seated_hold_down",
-    "duration": 6.0,
-    "width": 1280,
-    "height": 720,
-    "hasAudio": false
-  },
-  "warrior": {
-    "name": "warrior",
-    "duration": 6.0,
-    "width": 1280,
-    "height": 720,
-    "hasAudio": false
+    "height": 704,
+    "hasAudio": true
   },
   "tree": {
     "name": "tree",
-    "duration": 6.0,
+    "duration": 6.042,
     "width": 1280,
-    "height": 720,
-    "hasAudio": false
+    "height": 704,
+    "hasAudio": true
   },
-  "heart_opening": {
-    "name": "heart_opening",
-    "duration": 6.0,
+  "warrior": {
+    "name": "warrior",
+    "duration": 6.042,
     "width": 1280,
-    "height": 720,
-    "hasAudio": false
-  },
-  "taichi": {
-    "name": "taichi",
-    "duration": 6.0,
-    "width": 1280,
-    "height": 720,
-    "hasAudio": false
+    "height": 704,
+    "hasAudio": true
   }
 }

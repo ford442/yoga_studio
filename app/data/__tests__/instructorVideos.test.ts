@@ -33,8 +33,15 @@ describe('instructor style per technique', () => {
     },
   );
 
-  it('seated poses have no standing instructor; standing poses use serene', () => {
-    for (const pose of [0, 4]) expect(STYLE_BY_POSE[pose]).toBe(NO_INSTRUCTOR);
-    for (const pose of [1, 2, 3, 5, 6]) expect(STYLE_BY_POSE[pose]).toBe('serene');
+  it('maps each pose to its matching footage', () => {
+    expect(STYLE_BY_POSE).toEqual({
+      0: 'seated',
+      1: 'serene',
+      2: 'taichi',
+      3: 'heart',
+      4: 'seated',
+      5: 'warrior',
+      6: 'tree',
+    });
   });
 });

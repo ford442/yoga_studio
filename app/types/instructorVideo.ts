@@ -16,7 +16,7 @@ export interface InstructorVideoSettings {
 }
 
 export const DEFAULT_INSTRUCTOR_SETTINGS: InstructorVideoSettings = {
-  enabled: false,
+  enabled: true,
   layout: 'pip',
   pipSize: 'md',
   pipCorner: 'top-left',
